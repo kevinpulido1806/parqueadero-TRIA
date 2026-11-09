@@ -46,6 +46,15 @@ export async function confirmar2fa({ correo, clave, codigo }) {
   return post('/auth/confirmar-2fa', { correo, clave, codigo }, 'No se pudo confirmar el código')
 }
 
+// Paso 1 del login: valida correo y clave. Si es el primer ingreso, devuelve { qr }.
+export async function pedirAcceso({ correo, clave }) {
+  if (USAR_MOCK) {
+    await pausa(300)
+    return { requiere_codigo: true, qr: null }
+  }
+  return post('/auth/login', { correo, clave }, 'Correo o contraseña incorrectos')
+}
+
 export async function iniciarSesion({ correo, clave, codigo }) {
   if (USAR_MOCK) {
     await pausa(500)

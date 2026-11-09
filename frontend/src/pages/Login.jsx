@@ -2,17 +2,30 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import TarjetaAuth from '../components/TarjetaAuth'
 import { campo, boton } from '../components/estilos'
+import { pedirAcceso } from '../services/api'
 
 // Paso 1 del login: correo y contraseña. El código de Authenticator se pide en /verificar.
+// En el primer ingreso el backend devuelve el QR para vincular la app.
 export default function Login() {
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
+  const [error, setError] = useState('')
+  const [cargando, setCargando] = useState(false)
   const navigate = useNavigate()
   const { state } = useLocation()
 
-  const enviar = (e) => {
+  const enviar = async (e) => {
     e.preventDefault()
-    navigate('/verificar', { state: { correo, clave } })
+    setError('')
+    setCargando(true)
+    try {
+      const r = await pedirAcceso({ correo, clave })
+      navigate('/verificar', { state: { correo, clave, qr: r.qr ?? null } })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCargando(false)
+    }
   }
 
   return (
@@ -25,7 +38,10 @@ export default function Login() {
           value={correo} onChange={(e) => setCorreo(e.target.value)} required />
         <input className={campo} type="password" placeholder="Contraseña"
           value={clave} onChange={(e) => setClave(e.target.value)} required />
-        <button className={boton}>Continuar</button>
+        {error && <p className="text-red-600 text-sm">{error}</p>}
+        <button className={boton} disabled={cargando}>
+          {cargando ? 'Verificando...' : 'Continuar'}
+        </button>
       </form>
       <p className="text-center text-sm text-gray-500 mt-6">
         ¿No tienes cuenta? <Link to="/registro" className="text-blue-700 font-medium">Regístrate</Link>

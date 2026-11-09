@@ -4,9 +4,9 @@ import TarjetaAuth from '../components/TarjetaAuth'
 import { campo, boton } from '../components/estilos'
 import { confirmar2fa, iniciarSesion, guardarSesion } from '../services/api'
 
-// Segunda pantalla: código de 6 dígitos de Microsoft Authenticator.
-// modo="registro": muestra el QR y activa la cuenta.
-// modo="login": completa el inicio de sesión.
+// Segunda pantalla con código de 6 dígitos.
+// modo="registro": código que llegó al correo (verifica el correo).
+// modo="login": código de Microsoft Authenticator; si es el primer ingreso muestra el QR.
 export default function Verificar2FA({ modo }) {
   const { state } = useLocation()
   const navigate = useNavigate()
@@ -33,7 +33,7 @@ export default function Verificar2FA({ modo }) {
       const { correo, clave } = state
       if (esRegistro) {
         await confirmar2fa({ correo, clave, codigo })
-        navigate('/login', { state: { mensaje: 'Cuenta activada. Ya puedes iniciar sesión.' } })
+        navigate('/login', { state: { mensaje: 'Correo verificado. Inicia sesión para vincular Microsoft Authenticator.' } })
       } else {
         const sesion = await iniciarSesion({ correo, clave, codigo })
         guardarSesion(sesion)
@@ -48,22 +48,18 @@ export default function Verificar2FA({ modo }) {
 
   return (
     <TarjetaAuth
-      titulo={esRegistro ? 'Vincula Microsoft Authenticator' : 'Verificación en dos pasos'}
+      titulo={esRegistro ? 'Verifica tu correo' : srcQr ? 'Vincula Microsoft Authenticator' : 'Verificación en dos pasos'}
       subtitulo={
         esRegistro
-          ? 'Escanea el QR con la app y escribe el código de 6 dígitos que te muestre.'
-          : 'Escribe el código de 6 dígitos de Microsoft Authenticator.'
+          ? 'Escribe el código de 6 dígitos que enviamos a tu correo.'
+          : srcQr
+            ? 'Escanea el QR con la app y escribe el código de 6 dígitos que te muestre.'
+            : 'Escribe el código de 6 dígitos de Microsoft Authenticator.'
       }
     >
-      {esRegistro && (
+      {srcQr && (
         <div className="mb-6 text-center">
-          {srcQr ? (
-            <img src={srcQr} alt="Código QR" className="mx-auto w-48 h-48" />
-          ) : (
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-10 text-gray-400 text-sm">
-              Aquí aparecerá el QR que envíe el backend
-            </div>
-          )}
+          <img src={srcQr} alt="Código QR" className="mx-auto w-48 h-48" />
         </div>
       )}
 
@@ -79,7 +75,7 @@ export default function Verificar2FA({ modo }) {
         />
         {error && <p className="text-red-600 text-sm">{error}</p>}
         <button className={boton} disabled={cargando || codigo.length !== 6}>
-          {cargando ? 'Verificando...' : esRegistro ? 'Activar cuenta' : 'Verificar e ingresar'}
+          {cargando ? 'Verificando...' : esRegistro ? 'Verificar correo' : 'Verificar e ingresar'}
         </button>
       </form>
 
