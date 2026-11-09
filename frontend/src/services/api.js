@@ -1,20 +1,40 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
-const USAR_MOCK = false // cambiar a false cuando el backend esté listo
+const USAR_MOCK = false // true = datos de mentira, false = backend real
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// El rol puede venir de la base de datos con mayúsculas o abreviado ("Admin")
+function normalizarRol(rol = '') {
+  const r = String(rol).trim().toLowerCase()
+  return r === 'admin' ? 'administrador' : r
+}
+
+async function post(ruta, datos, mensajeError) {
+  let res
+  try {
+    res = await fetch(`${API_URL}${ruta}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+    })
+  } catch {
+    throw new Error('No se pudo conectar con el servidor. Intenta de nuevo en un momento.')
+  }
+  const cuerpo = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const d = cuerpo.detail
+    const texto = Array.isArray(d) ? d.map((e) => e.msg).join('. ') : d
+    throw new Error(texto || mensajeError)
+  }
+  return cuerpo
+}
 
 export async function registrar(datos) {
   if (USAR_MOCK) {
     await pausa(500)
     return { mensaje: 'Usuario creado', qr: null }
   }
-  const res = await fetch(`${API_URL}/auth/registrar`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(datos),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'No se pudo registrar')
-  return res.json() // se espera { qr: "<imagen en base64>" }
+  return post('/auth/registrar', datos, 'No se pudo registrar') // devuelve { qr, ... }
 }
 
 export async function confirmar2fa({ correo, clave, codigo }) {
@@ -23,13 +43,7 @@ export async function confirmar2fa({ correo, clave, codigo }) {
     if (codigo.length !== 6) throw new Error('El código debe tener 6 dígitos')
     return { mensaje: 'Autenticador confirmado' }
   }
-  const res = await fetch(`${API_URL}/auth/confirmar-2fa`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ correo, clave, codigo }),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'No se pudo confirmar el código')
-  return res.json()
+  return post('/auth/confirmar-2fa', { correo, clave, codigo }, 'No se pudo confirmar el código')
 }
 
 export async function iniciarSesion({ correo, clave, codigo }) {
@@ -42,13 +56,8 @@ export async function iniciarSesion({ correo, clave, codigo }) {
     else if (correo.includes('operador')) rol = 'operador'
     return { token: 'demo', usuario: { nombre: correo.split('@')[0], correo, rol } }
   }
-  const res = await fetch(`${API_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ correo, clave, codigo }),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Credenciales o código incorrectos')
-  return res.json() // se espera { token, usuario: { nombre, correo, rol } }
+  const datos = await post('/auth/login', { correo, clave, codigo }, 'Credenciales o código incorrectos')
+  return { ...datos, usuario: { ...datos.usuario, rol: normalizarRol(datos.usuario.rol) } }
 }
 
 export const guardarSesion = (s) => localStorage.setItem('sesion', JSON.stringify(s))

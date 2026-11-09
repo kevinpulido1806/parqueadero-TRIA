@@ -1,5 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import Home from './pages/Home'
 import Login from './pages/Login'
+import Registro from './pages/Registro'
+import Verificar2FA from './pages/Verificar2FA'
 import ClienteDashboard from './pages/ClienteDashboard'
 import PanelGestion from './pages/PanelGestion'
 import { obtenerSesion } from './services/api'
@@ -15,8 +18,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/login" />} />
+        <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/registro" element={<Registro />} />
+        <Route path="/verificar" element={<Verificar2FA modo="login" />} />
+        <Route path="/verificar-registro" element={<Verificar2FA modo="registro" />} />
         <Route
           path="/cliente"
           element={<RutaProtegida roles={['cliente']}><ClienteDashboard /></RutaProtegida>}
@@ -25,6 +31,7 @@ export default function App() {
           path="/gestion"
           element={<RutaProtegida roles={['operador', 'administrador']}><PanelGestion /></RutaProtegida>}
         />
+        <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>
   )
