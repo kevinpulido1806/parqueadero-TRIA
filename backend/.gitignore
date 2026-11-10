@@ -1,2 +1,7 @@
+# Variables de entorno y datos sensibles
+.env
+.env.*
+
+# Archivos temporales de Python
 __pycache__/
 *.pyc
