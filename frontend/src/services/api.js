@@ -37,16 +37,31 @@ export async function registrar(datos) {
   return post('/auth/registrar', datos, 'No se pudo registrar') // devuelve { qr, ... }
 }
 
+// Paso 2 del registro: verifica el código del correo. El backend devuelve { qr }
+// y todavía NO guarda el usuario en la base de datos.
 export async function confirmar2fa({ correo, clave, codigo }) {
   if (USAR_MOCK) {
     await pausa(500)
     if (codigo.length !== 6) throw new Error('El código debe tener 6 dígitos')
-    return { mensaje: 'Autenticador confirmado' }
+    return {
+      mensaje: 'Correo verificado',
+      qr: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    }
   }
   return post('/auth/confirmar-2fa', { correo, clave, codigo }, 'No se pudo confirmar el código')
 }
 
-// Paso 1 del login: valida correo y clave. Si es el primer ingreso, devuelve { qr }.
+// Paso 3 del registro: código de Microsoft Authenticator. Aquí el backend crea el usuario.
+export async function confirmarAutenticador({ correo, clave, codigo }) {
+  if (USAR_MOCK) {
+    await pausa(500)
+    if (codigo.length !== 6) throw new Error('El código debe tener 6 dígitos')
+    return { mensaje: 'Cuenta creada. Ya puedes iniciar sesion' }
+  }
+  return post('/auth/confirmar-autenticador', { correo, clave, codigo }, 'No se pudo confirmar el código')
+}
+
+// Paso 1 del login: valida correo y clave. Si es una cuenta antigua sin vincular, devuelve { qr }.
 export async function pedirAcceso({ correo, clave }) {
   if (USAR_MOCK) {
     await pausa(300)
