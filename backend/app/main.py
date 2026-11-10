@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth
@@ -8,12 +10,18 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Páginas que pueden hablar con este backend.
-# Reemplazar TU-APP por el dominio real de Vercel (con https:// y sin "/" al final).
+# Paginas que pueden hablar con este backend.
+# En Render, variable ORIGENES_PERMITIDOS con el dominio de Vercel
+# (con https:// y sin "/" al final). Varios dominios se separan con coma.
+extra = [
+    o.strip().rstrip("/")
+    for o in os.getenv("ORIGENES_PERMITIDOS", "").split(",")
+    if o.strip()
+]
 ORIGENES_PERMITIDOS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "https://TU-APP.vercel.app",
+    *extra,
 ]
 
 app.add_middleware(
