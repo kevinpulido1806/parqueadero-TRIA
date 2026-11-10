@@ -1,23 +1,21 @@
-"""Envio de correos de TRIA por Gmail. El HTML va dentro de este archivo.
+"""Envio de correos de TRIA por la API de Brevo (HTTPS). El HTML va dentro de este archivo.
 
 Variables de entorno (.env en local, Environment en Render):
-    CORREO_REMITENTE   -> cuenta de Gmail que envia
-    CORREO_CLAVE_APP   -> contrasena de aplicacion de 16 caracteres
+    BREVO_API_KEY     -> API key de Brevo (empieza por xkeysib-)
+    CORREO_REMITENTE  -> correo remitente verificado en Brevo
 """
-import base64
 import os
-import smtplib
 from datetime import datetime
-from email.message import EmailMessage
-from email.utils import formataddr, formatdate, make_msgid
 from html import escape
 from string import Template
 
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()
 
 NOMBRE_REMITENTE = "TRIA Parqueaderos"
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 # Marco comun de los correos (encabezado azul y pie)
 MARCO = Template("""<!DOCTYPE html>
@@ -38,7 +36,7 @@ Si no fuiste tu quien hizo esta solicitud, ignora este mensaje.<br>
 &copy; $anio TRIA &middot; Sistema de parqueaderos</td></tr>
 </table></td></tr></table></body></html>""")
 
-# Correo 1: codigo para verificar que el correo existe
+# Correo: codigo para verificar que el correo existe
 CONTENIDO_CODIGO = Template("""
 <h1 style="margin:0 0 12px 0;font-size:22px;color:#1e3a8a;">Hola, $nombre</h1>
 <p>Gracias por registrarte en <strong>TRIA</strong>. Para confirmar que este correo es tuyo,
@@ -51,57 +49,49 @@ font-size:36px;font-weight:bold;letter-spacing:10px;color:#1e3a8a;">$codigo</div
 <strong>Seguridad:</strong> no compartas este codigo con nadie. TRIA nunca te lo pedira por otro medio.</div>
 """)
 
-# Correo 2: QR para vincular Microsoft Authenticator (solo se usa al iniciar sesion)
-CONTENIDO_QR = Template("""
-<h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">Correo verificado, $nombre</h1>
-<p>Tu cuenta de <strong>TRIA</strong> ya esta creada. Para iniciar sesion usaras
-<strong>Microsoft Authenticator</strong>. Vinculalo ahora:</p>
-<p style="margin:0 0 6px 0;"><strong>1.</strong> Abre Microsoft Authenticator (o Google Authenticator).</p>
-<p style="margin:0 0 6px 0;"><strong>2.</strong> Elige <em>Agregar cuenta</em> y escanea este QR.</p>
-<p style="margin:0 0 16px 0;"><strong>3.</strong> Al iniciar sesion en TRIA, escribe el codigo de 6 digitos que muestre la app.</p>
-<div style="text-align:center;margin:20px 0;">
-<div style="display:inline-block;border:2px solid #e2e8f0;border-radius:12px;padding:12px;">
-<img src="cid:qr_tria" width="220" height="220" alt="Codigo QR de TRIA" style="display:block;border:0;"></div></div>
-<div style="background:#fef3c7;border-radius:8px;padding:14px 16px;font-size:13px;color:#78350f;">
-<strong>Importante:</strong> guarda este correo hasta vincular la app. Este QR es personal: no lo compartas ni lo reenvies.</div>
-""")
-
 
 def _config():
-    remitente = os.getenv("CORREO_REMITENTE", "").strip()
-    clave = os.getenv("CORREO_CLAVE_APP", "").replace(" ", "").strip()
-    return remitente, clave
+    api_key = os.getenv("BREVO_API_KEY", "").strip()
+    remitente = os.getenv("CORREO_REMITENTE", "").strip()  # debe estar verificado en Brevo
+    return api_key, remitente
 
 
 def _armar(destino, asunto, texto, contenido, previa, **valores):
-    remitente, _ = _config()
     html = MARCO.substitute(
         previa=previa,
         anio=datetime.now().year,
         contenido=contenido.substitute(**valores),
     )
-    msg = EmailMessage()
-    msg["Subject"] = asunto
-    msg["From"] = formataddr((NOMBRE_REMITENTE, remitente))  # misma cuenta que inicia sesion
-    msg["To"] = destino
-    msg["Reply-To"] = remitente
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=remitente.split("@")[-1])
-    msg.set_content(texto)                     # version texto plano
-    msg.add_alternative(html, subtype="html")  # version HTML
-    return msg
+    return {
+        "to": [{"email": destino}],
+        "subject": asunto,
+        "textContent": texto,   # version texto plano
+        "htmlContent": html,    # version HTML
+    }
 
 
-def _enviar(msg):
-    remitente, clave = _config()
-    if not remitente or not clave:
-        print("Correo no configurado: faltan CORREO_REMITENTE / CORREO_CLAVE_APP")
+def _enviar(mensaje):
+    api_key, remitente = _config()
+    if not api_key or not remitente:
+        print("Correo no configurado: faltan BREVO_API_KEY / CORREO_REMITENTE")
         return False
+
+    datos = {
+        **mensaje,
+        "sender": {"name": NOMBRE_REMITENTE, "email": remitente},
+        "replyTo": {"email": remitente},
+    }
     try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as servidor:
-            servidor.login(remitente, clave)
-            servidor.send_message(msg)
-        return True
+        r = requests.post(
+            BREVO_URL,
+            json=datos,
+            headers={"api-key": api_key, "accept": "application/json"},
+            timeout=20,
+        )
+        if r.status_code in (200, 201):
+            return True
+        print("Brevo rechazo el correo:", r.status_code, r.text)
+        return False
     except Exception as error:
         print("Error al enviar correo:", error)
         return False
@@ -115,26 +105,13 @@ def enviar_codigo_verificacion(destino, nombre, codigo):
         "Vence en 10 minutos. No lo compartas con nadie.\n\n"
         "Si no fuiste tu, ignora este mensaje.\n"
     )
-    msg = _armar(destino, f"{codigo} es tu codigo de verificacion de TRIA", texto,
-    CONTENIDO_CODIGO, f"Tu codigo de verificacion es {codigo}",
-    nombre=escape(nombre), codigo=codigo)
-    return _enviar(msg)
-
-
-def enviar_qr_autenticador(destino, nombre, qr_base64):
-    """Correo con el QR de Microsoft Authenticator (ya no se usa en el flujo actual)."""
-    texto = (
-        f"Hola {nombre},\n\n"
-        "Tu cuenta de TRIA ya esta creada. Para iniciar sesion usaras Microsoft Authenticator: "
-        "abre la app, agrega una cuenta y escanea el QR adjunto.\n\n"
-        "No compartas este QR con nadie.\n"
-    )
-    msg = _armar(destino, "Vincula Microsoft Authenticator a tu cuenta TRIA", texto,
-    CONTENIDO_QR, "Escanea el QR para poder iniciar sesion.",
-    nombre=escape(nombre))
-    # QR incrustado (cid): Gmail bloquea imagenes base64 dentro del HTML
-    msg.get_payload()[1].add_related(
-        base64.b64decode(qr_base64),
-        maintype="image", subtype="png", cid="<qr_tria>", filename="qr_tria.png",
+    msg = _armar(
+        destino,
+        f"{codigo} es tu codigo de verificacion de TRIA",
+        texto,
+        CONTENIDO_CODIGO,
+        f"Tu codigo de verificacion es {codigo}",
+        nombre=escape(nombre),
+        codigo=codigo,
     )
     return _enviar(msg)
