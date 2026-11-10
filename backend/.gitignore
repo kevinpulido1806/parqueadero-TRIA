@@ -5,3 +5,7 @@
 # Archivos temporales de Python
 __pycache__/
 *.pyc
+
+node_modules/
+venv/
+dist/
