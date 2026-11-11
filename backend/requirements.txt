@@ -6,4 +6,3 @@ pydantic[email]
 pyotp
 qrcode[pil]
 bcrypt
-requests
