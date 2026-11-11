@@ -1,5 +1,5 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
-const USAR_MOCK = false // true = datos de mentira, false = backend real
+const USAR_MOCK = true // true = datos de mentira, false = backend real
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
 
