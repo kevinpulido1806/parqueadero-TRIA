@@ -6,8 +6,13 @@ import qrcode
 import bcrypt
 import io
 import base64
+import hashlib
+import hmac
+import secrets
+import time
 
 from app.database import obtener_conexion
+from app.utils.correo import enviar_codigo_verificacion
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
 
@@ -19,12 +24,13 @@ class DatosRegistro(BaseModel):
     rol: Optional[str] = "cliente"
 
 #Datos del inicio de sesion, correo, clave y codigo
+# El codigo es opcional: sin codigo solo se validan correo y clave
 class DatosInicioSesion(BaseModel):
     correo: EmailStr
     clave:str
-    codigo:str
+    codigo: Optional[str] = None
 
-#Datos para confirmar el autenticador, correo, clave y codigo
+#Datos para verificar el correo / confirmar el autenticador: correo, clave y codigo
 class DatosConfirmacion(BaseModel):
     correo: EmailStr
     clave: str
@@ -56,7 +62,23 @@ def generar_qr(secreto, correo):
 
     return imagen_base64
 
-# REGISTRAR USUARIO
+# Registros pendientes. Viven en memoria: NO se guardan en la base de datos
+# hasta que el usuario escanee el QR y el codigo de Microsoft Authenticator sea correcto.
+# Si el servidor se reinicia, el usuario simplemente se registra de nuevo.
+PENDIENTES = {}
+VIGENCIA_CODIGO = 600     # 10 minutos
+MAX_INTENTOS = 5          # intentos de codigo antes de invalidarlo
+ESPERA_REENVIO = 60       # segundos entre un envio y otro
+
+# Ultimo periodo de 30 s usado por cada usuario (evita reutilizar un mismo codigo)
+ULTIMO_CODIGO_USADO = {}
+
+
+def _hash_codigo(codigo):
+    return hashlib.sha256(codigo.encode("utf-8")).hexdigest()
+
+
+# REGISTRAR USUARIO (paso 1: enviar codigo al correo, todavia no se guarda nada)
 @router.post("/registrar")
 def registrar(datos: DatosRegistro):
 
@@ -76,99 +98,165 @@ def registrar(datos: DatosRegistro):
             'SELECT id_usuario, "2fa_activo" FROM public.usuarios WHERE correo = %s',
             (datos.correo,)
         )
-
         existente = cursor.fetchone()
-
-        # Si ya existe y confirmo su autenticador, el correo esta ocupado.
-        # Si existe pero nunca confirmo el autenticador, se permite
-        # registrarse de nuevo y se genera un QR nuevo.
-        if existente and existente[1]:
-            raise HTTPException(
-                status_code=400,
-                detail="El correo ya esta registrado"
-            )
-
-        # Proteger la contraseña
-        clave_hash = bcrypt.hashpw(
-            datos.clave.encode("utf-8"),
-            bcrypt.gensalt()
-        ).decode("utf-8")
-
-        # Crear secreto para Microsoft Authenticator
-        secreto = pyotp.random_base32()
-
-        # Generar QR
-        qr = generar_qr(secreto, datos.correo)
-
-        # El registro público siempre crea clientes.
-        # Los roles de operador y administrador se asignan de forma segura.
-        # El 2FA queda inactivo hasta que se confirme con un codigo.
-        if existente:
-            cursor.execute(
-                """
-                UPDATE public.usuarios
-                SET nombre = %s, contrasena = %s, secreto_2fa = %s
-                WHERE id_usuario = %s
-                RETURNING id_usuario
-                """,
-                (
-                    datos.nombre,
-                    clave_hash,
-                    secreto,
-                    existente[0]
-                )
-            )
-        else:
-            cursor.execute(
-                """
-                INSERT INTO public.usuarios
-                (nombre, correo, contrasena, rol,
-                puntos_fidelidad, contador_cancelaciones,
-                secreto_2fa, "2fa_activo")
-                VALUES (%s, %s, %s, %s, 0, 0, %s, FALSE)
-                RETURNING id_usuario
-                """,
-                (
-                    datos.nombre,
-                    datos.correo,
-                    clave_hash,
-                    "cliente",
-                    secreto
-                )
-            )
-
-        resultado = cursor.fetchone()
-
-        conexion.commit()
-
-        return {
-            "mensaje": "Usuario registrado correctamente",
-            "qr": qr,
-            "id_usuario": str(resultado[0])
-        }
-
-    except HTTPException:
-        conexion.rollback()
-        raise
-
     except Exception as error:
-        conexion.rollback()
         print("Error al registrar:", error)
-
         raise HTTPException(
             status_code=500,
             detail="Error al registrar el usuario"
         )
-
     finally:
         cursor.close()
         conexion.close()
 
+    # Todo usuario guardado en la base ya completo el registro
+    if existente:
+        raise HTTPException(
+            status_code=400,
+            detail="El correo ya esta registrado"
+        )
 
-# CONFIRMAR MICROSOFT AUTHENTICATOR
+    llave = datos.correo.lower()
+    ahora = time.time()
+
+    # Evitar que alguien dispare muchos correos seguidos
+    previo = PENDIENTES.get(llave)
+    if previo and ahora - previo["creado"] < ESPERA_REENVIO:
+        raise HTTPException(
+            status_code=429,
+            detail="Espera un minuto antes de pedir otro codigo"
+        )
+
+    codigo = f"{secrets.randbelow(1000000):06d}"
+
+    PENDIENTES[llave] = {
+        "nombre": datos.nombre,
+        "clave_hash": bcrypt.hashpw(
+            datos.clave.encode("utf-8"), bcrypt.gensalt()
+        ).decode("utf-8"),
+        "secreto": pyotp.random_base32(),
+        "codigo_hash": _hash_codigo(codigo),
+        "creado": ahora,
+        "expira": ahora + VIGENCIA_CODIGO,
+        "intentos": 0,
+        "correo_verificado": False,
+    }
+
+    # Se envia ahora mismo para poder avisar si el correo no funciona
+    if not enviar_codigo_verificacion(datos.correo, datos.nombre, codigo):
+        PENDIENTES.pop(llave, None)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo enviar el correo. Revisa que la direccion sea correcta"
+        )
+
+    return {
+        "mensaje": "Te enviamos un codigo de 6 digitos a tu correo",
+        "qr": None
+    }
+
+
+# VERIFICAR CORREO (paso 2: con el codigo correcto se entrega el QR, todavia no se guarda nada)
+# Se deja tambien la ruta /confirmar-2fa para que el frontend actual siga funcionando.
+@router.post("/verificar-correo")
 @router.post("/confirmar-2fa")
-def confirmar_2fa(datos: DatosConfirmacion):
+def verificar_correo(datos: DatosConfirmacion):
 
+    llave = datos.correo.lower()
+    pendiente = PENDIENTES.get(llave)
+
+    if not pendiente or time.time() > pendiente["expira"]:
+        PENDIENTES.pop(llave, None)
+        raise HTTPException(
+            status_code=400,
+            detail="El codigo vencio o no hay un registro pendiente. Registrate de nuevo"
+        )
+
+    # Comprobar contraseña
+    if not bcrypt.checkpw(
+        datos.clave.encode("utf-8"),
+        pendiente["clave_hash"].encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Correo o contraseña incorrectos"
+        )
+
+    # Comprobar el codigo que llego al correo
+    if not hmac.compare_digest(
+        _hash_codigo(datos.codigo.strip()), pendiente["codigo_hash"]
+    ):
+        pendiente["intentos"] += 1
+        if pendiente["intentos"] >= MAX_INTENTOS:
+            PENDIENTES.pop(llave, None)
+            raise HTTPException(
+                status_code=400,
+                detail="Demasiados intentos. Registrate de nuevo para recibir otro codigo"
+            )
+        raise HTTPException(
+            status_code=401,
+            detail="Codigo incorrecto"
+        )
+
+    # Correo verificado: NO se guarda nada en la base de datos todavia.
+    # Se entrega el QR y se espera el codigo de Microsoft Authenticator.
+    pendiente["correo_verificado"] = True
+    pendiente["intentos"] = 0
+    # Se da tiempo nuevo para escanear el QR
+    pendiente["expira"] = time.time() + VIGENCIA_CODIGO
+
+    return {
+        "requiere_qr": True,
+        "qr": generar_qr(pendiente["secreto"], datos.correo),
+        "mensaje": "Escanea el QR con Microsoft Authenticator y escribe el codigo"
+    }
+
+
+# CONFIRMAR AUTENTICADOR (paso 3: con el codigo de Microsoft Authenticator se crea el usuario)
+@router.post("/confirmar-autenticador")
+def confirmar_autenticador(datos: DatosConfirmacion):
+
+    llave = datos.correo.lower()
+    pendiente = PENDIENTES.get(llave)
+
+    if (
+        not pendiente
+        or not pendiente["correo_verificado"]
+        or time.time() > pendiente["expira"]
+    ):
+        PENDIENTES.pop(llave, None)
+        raise HTTPException(
+            status_code=400,
+            detail="El registro vencio o no esta verificado. Registrate de nuevo"
+        )
+
+    # Comprobar contraseña
+    if not bcrypt.checkpw(
+        datos.clave.encode("utf-8"),
+        pendiente["clave_hash"].encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Correo o contraseña incorrectos"
+        )
+
+    # Comprobar codigo de Microsoft Authenticator
+    autenticador = pyotp.TOTP(pendiente["secreto"])
+
+    if not autenticador.verify(datos.codigo.strip(), valid_window=0):
+        pendiente["intentos"] += 1
+        if pendiente["intentos"] >= MAX_INTENTOS:
+            PENDIENTES.pop(llave, None)
+            raise HTTPException(
+                status_code=400,
+                detail="Demasiados intentos. Registrate de nuevo"
+            )
+        raise HTTPException(
+            status_code=401,
+            detail="Codigo de autenticacion incorrecto"
+        )
+
+    # Codigo correcto: recien ahora se guarda el usuario en la base de datos
     conexion = obtener_conexion()
 
     if conexion is None:
@@ -181,58 +269,39 @@ def confirmar_2fa(datos: DatosConfirmacion):
 
     try:
         cursor.execute(
-            """
-            SELECT id_usuario, contrasena, secreto_2fa, "2fa_activo"
-            FROM public.usuarios
-            WHERE correo = %s
-            """,
+            'SELECT id_usuario FROM public.usuarios WHERE correo = %s',
             (datos.correo,)
         )
 
-        usuario = cursor.fetchone()
-
-        if not usuario:
-            raise HTTPException(
-                status_code=401,
-                detail="Correo o contraseña incorrectos"
-            )
-
-        # Comprobar contraseña
-        clave_correcta = bcrypt.checkpw(
-            datos.clave.encode("utf-8"),
-            usuario[1].encode("utf-8")
-        )
-
-        if not clave_correcta:
-            raise HTTPException(
-                status_code=401,
-                detail="Correo o contraseña incorrectos"
-            )
-
-        if usuario[3]:
+        if cursor.fetchone():
             raise HTTPException(
                 status_code=400,
-                detail="El autenticador ya fue confirmado"
+                detail="El correo ya esta registrado"
             )
 
-        # Comprobar el codigo de Microsoft Authenticator
-        autenticador = pyotp.TOTP(usuario[2])
-
-        if not autenticador.verify(datos.codigo, valid_window=1):
-            raise HTTPException(
-                status_code=401,
-                detail="Codigo de autenticacion incorrecto"
-            )
-
-        # Activar el 2FA
+        # El registro publico siempre crea clientes.
+        # Los roles de operador y administrador se asignan de forma segura.
         cursor.execute(
-            'UPDATE public.usuarios SET "2fa_activo" = TRUE WHERE id_usuario = %s',
-            (usuario[0],)
+            """
+            INSERT INTO public.usuarios
+            (nombre, correo, contrasena, rol,
+            puntos_fidelidad, contador_cancelaciones,
+            secreto_2fa, "2fa_activo")
+            VALUES (%s, %s, %s, %s, 0, 0, %s, TRUE)
+            RETURNING id_usuario
+            """,
+            (
+                pendiente["nombre"],
+                datos.correo,
+                pendiente["clave_hash"],
+                "cliente",
+                pendiente["secreto"]
+            )
         )
 
-        conexion.commit()
+        id_nuevo = cursor.fetchone()[0]
 
-        return {"mensaje": "Autenticador confirmado correctamente"}
+        conexion.commit()
 
     except HTTPException:
         conexion.rollback()
@@ -240,16 +309,26 @@ def confirmar_2fa(datos: DatosConfirmacion):
 
     except Exception as error:
         conexion.rollback()
-        print("Error al confirmar 2FA:", error)
+        print("Error al crear el usuario:", error)
 
         raise HTTPException(
             status_code=500,
-            detail="Error al confirmar el autenticador"
+            detail="Error al registrar el usuario"
         )
 
     finally:
         cursor.close()
         conexion.close()
+
+    # Se marca este codigo como usado para que no sirva en el login inmediato
+    ULTIMO_CODIGO_USADO[id_nuevo] = int(time.time() // 30)
+
+    # Listo: se borra el pendiente
+    PENDIENTES.pop(llave, None)
+
+    return {
+        "mensaje": "Cuenta creada. Ya puedes iniciar sesion"
+    }
 
 
 # INICIAR SESION
@@ -298,21 +377,52 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 detail="Correo o contraseña incorrectos"
             )
 
-        # Si nunca confirmo el autenticador no puede iniciar sesion
-        if not usuario[9]:
-            raise HTTPException(
-                status_code=403,
-                detail="Debes confirmar tu autenticador. Registrate de nuevo para obtener un QR nuevo"
-            )
+        codigo = (datos.codigo or "").strip()
 
-        # Comprobar codigo de Microsoft Authenticator
+        # Paso 1 (sin codigo): solo se validaron correo y clave.
+        if not codigo:
+            # Cuentas antiguas con el autenticador sin vincular: se entrega el QR.
+            # Las cuentas nuevas ya se crean con el autenticador vinculado.
+            if not usuario[9]:
+                return {
+                    "requiere_qr": True,
+                    "qr": generar_qr(usuario[8], usuario[3]),
+                    "mensaje": "Escanea el QR con Microsoft Authenticator y escribe el codigo"
+                }
+            # Ya vinculado: nunca se vuelve a mostrar el QR.
+            return {
+                "requiere_codigo": True,
+                "mensaje": "Escribe el codigo de Microsoft Authenticator"
+            }
+
+        # Paso 2 (con codigo): comprobar codigo de Microsoft Authenticator
         autenticador = pyotp.TOTP(usuario[8])
 
-        if not autenticador.verify(datos.codigo, valid_window=1):
+        # valid_window=0: solo vale el codigo del periodo actual (30 s)
+        if not autenticador.verify(codigo, valid_window=0):
             raise HTTPException(
                 status_code=401,
                 detail="Codigo de autenticacion incorrecto"
             )
+
+        # Un mismo codigo no se puede usar dos veces dentro de su periodo
+        periodo = int(time.time() // 30)
+
+        if ULTIMO_CODIGO_USADO.get(usuario[0], -1) >= periodo:
+            raise HTTPException(
+                status_code=401,
+                detail="Ese codigo ya fue usado. Espera al siguiente"
+            )
+
+        ULTIMO_CODIGO_USADO[usuario[0]] = periodo
+
+        # Cuentas antiguas: primer inicio de sesion correcto, se marca como vinculado
+        if not usuario[9]:
+            cursor.execute(
+                'UPDATE public.usuarios SET "2fa_activo" = TRUE WHERE id_usuario = %s',
+                (usuario[0],)
+            )
+            conexion.commit()
 
         return {
             "mensaje": "Inicio de sesion exitoso",
