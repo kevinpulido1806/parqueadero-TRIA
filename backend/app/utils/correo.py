@@ -93,11 +93,20 @@ def _armar(destino, asunto, texto, contenido, previa, **valores):
 
 
 def _enviar(msg):
+    """Si hay BREVO_SMTP_LOGIN y BREVO_SMTP_CLAVE se envia por Brevo; si no, por Gmail."""
     remitente, clave = _config()
-    if not remitente or not clave:
-        print("Correo no configurado: faltan CORREO_REMITENTE / CORREO_CLAVE_APP")
-        return False
+    brevo_login = os.getenv("BREVO_SMTP_LOGIN", "").strip()
+    brevo_clave = os.getenv("BREVO_SMTP_CLAVE", "").strip()
     try:
+        if brevo_login and brevo_clave:
+            with smtplib.SMTP("smtp-relay.brevo.com", 587, timeout=20) as servidor:
+                servidor.starttls()
+                servidor.login(brevo_login, brevo_clave)
+                servidor.send_message(msg)
+            return True
+        if not remitente or not clave:
+            print("Correo no configurado: faltan CORREO_REMITENTE / CORREO_CLAVE_APP")
+            return False
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as servidor:
             servidor.login(remitente, clave)
             servidor.send_message(msg)
@@ -105,7 +114,6 @@ def _enviar(msg):
     except Exception as error:
         print("Error al enviar correo:", error)
         return False
-
 
 def enviar_codigo_verificacion(destino, nombre, codigo):
     """Correo con el codigo de 6 digitos. Devuelve True si salio bien."""

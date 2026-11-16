@@ -1,6 +1,8 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import auth
+from app.routers import auth, parqueaderos, pagos
 
 app = FastAPI(
     title="FAST API",
@@ -9,12 +11,12 @@ app = FastAPI(
 )
 
 # Páginas que pueden hablar con este backend.
-# Reemplazar TU-APP por el dominio real de Vercel (con https:// y sin "/" al final).
+# La URL del frontend va en la variable de entorno ORIGENES_EXTRA (con https:// y
+# sin "/" al final). Si son varias, se separan con coma.
 ORIGENES_PERMITIDOS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "https://TU-APP.vercel.app",
-]
+] + [o.strip() for o in os.getenv("ORIGENES_EXTRA", "").split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
@@ -25,6 +27,9 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(parqueaderos.router_parqueaderos)
+app.include_router(parqueaderos.router_reservas)
+app.include_router(pagos.router_pagos)
 
 @app.get("/")
 def inicio():

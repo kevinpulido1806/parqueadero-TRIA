@@ -6,3 +6,5 @@ pydantic[email]
 pyotp
 qrcode[pil]
 bcrypt
+PyJWT
+mercadopago

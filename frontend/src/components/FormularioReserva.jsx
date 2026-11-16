@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { campo, boton } from './estilos'
-import { crearReserva } from '../services/parqueaderos'
+import { crearReserva, iniciarPago } from '../services/parqueaderos'
 import {
   hoyISO, horaActual, minutosEntre, formatoDuracion, calcularCosto, formatoCOP,
   normalizarPlaca, validarPlaca,
@@ -61,7 +61,11 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
         hora_inicio: form.hora_inicio,
         hora_fin: form.hora_fin,
       })
-      onReservado(reserva)
+      try {
+        await iniciarPago(reserva.id) // redirige a Mercado Pago
+      } catch {
+        onReservado(reserva) // quedó reservada; puede pagar desde "Mis reservas"
+      }
     } catch (err) {
       setError(err.message)
     } finally {
@@ -175,7 +179,7 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
       {error && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{error}</p>}
 
       <button className={boton} disabled={cargando}>
-        {cargando ? 'Reservando...' : 'Confirmar reserva'}
+        {cargando ? 'Procesando...' : 'Reservar y pagar'}
       </button>
       <button type="button" onClick={onCancelar} className="w-full text-sm text-gray-500">
         Volver al parqueadero

@@ -1,18 +1,23 @@
 import { calcularCosto } from '../utils/reservas'
+import { obtenerSesion } from './api'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 // true = datos de mentira (el backend todavía no tiene estas rutas)
 // false = usa las rutas reales que debe hacer Kevin
-const USAR_MOCK = true
+const USAR_MOCK = false
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function llamar(ruta, opciones = {}, mensajeError = 'Ocurrió un error, intenta de nuevo') {
-  let res
+    let res
+  const token = obtenerSesion()?.token
   try {
     res = await fetch(`${API_URL}${ruta}`, {
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       ...opciones,
     })
   } catch {
@@ -164,4 +169,13 @@ export async function cancelarReserva(id) {
     return { mensaje: 'Reserva cancelada' }
   }
   return llamar(`/reservas/${id}/cancelar`, { method: 'POST' }, 'No se pudo cancelar la reserva')
+}
+
+export async function iniciarPago(idReserva) {
+  const { init_point } = await llamar(
+    `/pagos/reservas/${idReserva}/crear`,
+    { method: 'POST' },
+    'No se pudo iniciar el pago',
+  )
+  window.location.href = init_point
 }

@@ -5,7 +5,7 @@ import DetalleParqueadero from '../components/DetalleParqueadero'
 import FormularioReserva from '../components/FormularioReserva'
 import MisReservas from '../components/MisReservas'
 import { obtenerSesion } from '../services/api'
-import { obtenerParqueaderos, obtenerMisReservas, cancelarReserva } from '../services/parqueaderos'
+import { obtenerParqueaderos, obtenerMisReservas, cancelarReserva, iniciarPago } from '../services/parqueaderos'
 
 const REFRESCO_MS = 30000 // los cupos se actualizan cada 30 segundos
 
@@ -59,7 +59,7 @@ export default function ClienteDashboard() {
   const reservaCreada = (reserva) => {
     setReservando(false)
     setAviso(
-      `¡Reserva confirmada en ${reserva.parqueadero}! Espacio ${reserva.espacio}, placa ${reserva.placa}.`,
+      `Reserva creada en ${reserva.parqueadero}. Falta pagarla para confirmarla: usa el botón "Pagar" en Mis reservas.`,
     )
     cargar()
   }
@@ -70,6 +70,14 @@ export default function ClienteDashboard() {
       await cancelarReserva(id)
       setAviso('Reserva cancelada.')
       cargar()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const pagar = async (id) => {
+    try {
+      await iniciarPago(id)
     } catch (err) {
       setError(err.message)
     }
@@ -124,7 +132,7 @@ export default function ClienteDashboard() {
           </div>
         )}
 
-        <MisReservas reservas={reservas} onCancelar={cancelar} />
+        <MisReservas reservas={reservas} onCancelar={cancelar} onPagar={pagar} />
       </main>
     </div>
   )

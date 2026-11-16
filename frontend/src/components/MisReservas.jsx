@@ -9,7 +9,7 @@ function estadoVisible(r) {
   return { texto: 'Próxima', clase: 'bg-green-100 text-green-700' }
 }
 
-export default function MisReservas({ reservas, onCancelar }) {
+export default function MisReservas({ reservas, onCancelar, onPagar }) {
   const ordenadas = [...reservas].sort((a, b) =>
     (b.fecha + b.hora_inicio).localeCompare(a.fecha + a.hora_inicio),
   )
@@ -40,6 +40,17 @@ export default function MisReservas({ reservas, onCancelar }) {
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-blue-700">{formatoCOP(r.costo_estimado)}</p>
+                  {r.pagada && r.estado !== 'cancelada' && (
+                    <span className="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700">Pagada</span>
+                  )}
+                  {!r.pagada && r.estado !== 'cancelada' && estado.texto !== 'Finalizada' && (
+                    <button
+                      onClick={() => onPagar(r.id)}
+                      className="mt-1 mr-3 text-sm text-blue-700 font-medium hover:underline"
+                    >
+                      Pagar
+                    </button>
+                  )}
                   {estado.texto === 'Próxima' && (
                     <button
                       onClick={() => onCancelar(r.id)}
