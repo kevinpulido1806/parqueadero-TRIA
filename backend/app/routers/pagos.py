@@ -18,9 +18,7 @@ def _sdk():
     return mercadopago.SDK(token)
 
 
-# ---------------------------------------------------------------
-# 1. POST /pagos/reservas/{id}/crear  -> devuelve el enlace de pago
-# ---------------------------------------------------------------
+
 @router_pagos.post("/reservas/{id_reserva}/crear")
 def crear_pago(id_reserva: int, usuario=Depends(usuario_actual)):
     try:
@@ -63,7 +61,6 @@ def crear_pago(id_reserva: int, usuario=Depends(usuario_actual)):
     if not fila[2] or fila[2] <= 0:
         raise HTTPException(status_code=400, detail="La reserva no tiene un valor a pagar")
 
-    # El valor sale de la base de datos, nunca del navegador
     preferencia = {
         "items": [{
             "id": str(id_reserva),
@@ -90,9 +87,7 @@ def crear_pago(id_reserva: int, usuario=Depends(usuario_actual)):
     return {"init_point": resp["response"]["init_point"]}
 
 
-# ---------------------------------------------------------------
-# 2. POST /pagos/webhook  -> Mercado Pago avisa que un pago cambio
-# ---------------------------------------------------------------
+
 @router_pagos.post("/webhook")
 def webhook(request: Request):
     params = request.query_params
@@ -115,7 +110,7 @@ def webhook(request: Request):
     except InvalidWebhookSignatureError:
         raise HTTPException(status_code=401, detail="Firma invalida")
 
-    # No se confia en el cuerpo de la notificacion: se consulta el pago a Mercado Pago
+
     resp = _sdk().payment().get(id_pago)
     if resp.get("status") != 200:
         return {"ok": True}
@@ -144,7 +139,7 @@ def webhook(request: Request):
         if cursor.rowcount == 0:
             print(f"Pago {id_pago} aprobado pero la reserva {id_reserva} no se actualizo "
             "(ya estaba confirmada o el monto no coincide)")
-        # OPCIONAL: aqui se puede guardar el pago en public.pagos (para la factura PDF)
+
         conexion.commit()
     except Exception as error:
         conexion.rollback()

@@ -13,16 +13,13 @@ from app.utils.seguridad import usuario_actual
 router_parqueaderos = APIRouter(prefix="/parqueaderos", tags=["Parqueaderos"])
 router_reservas = APIRouter(prefix="/reservas", tags=["Reservas"])
 
-# Colombia es UTC-5 todo el año (no usa horario de verano).
-# El servidor (Render) corre en UTC, por eso no se usa la hora local de la maquina.
 ZONA = timezone(timedelta(hours=-5))
 
-# Estados de tu base. La API le muestra "activa" al frontend en los dos primeros.
 ESTADOS_ACTIVOS = ("sin_confirmar", "confirmada")
-DESFASE = timedelta(hours=5)   # Colombia = UTC-5. La base guarda las horas en UTC.
+DESFASE = timedelta(hours=5)   
 
-DURACION_MIN = 30        # minutos
-DURACION_MAX = 12 * 60   # minutos
+DURACION_MIN = 30        
+DURACION_MAX = 12 * 60   
 
 PLACAS = {
     "carro": re.compile(r"^[A-Z]{3}\d{3}$"),
@@ -36,7 +33,6 @@ HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class DatosReserva(BaseModel):
-    # id_usuario se acepta por compatibilidad con el frontend, pero el usuario real sale del token
     id_usuario: Optional[Union[str, int]] = None
     id_parqueadero: int
     tipo_vehiculo: str
@@ -51,7 +47,6 @@ def _ahora():
 
 
 def _ahora_utc():
-    # Hora actual en UTC sin zona, como la guarda la base (sus defaults usan UTC)
     return datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
 
 
@@ -94,7 +89,6 @@ def validar_reserva(datos, ahora):
     inicio = _minutos(datos.hora_inicio)
     fin = _minutos(datos.hora_fin)
 
-    # Misma fecha para inicio y fin: como solo hay una fecha, la hora de fin debe ser posterior
     if fin <= inicio:
         raise HTTPException(
             status_code=400,
@@ -116,7 +110,6 @@ def validar_reserva(datos, ahora):
 
 
 def calcular_costo(tarifa_hora, inicio_min, fin_min):
-    # Se cobra por hora; una fraccion de hora cuenta como hora completa
     return math.ceil((fin_min - inicio_min) / 60) * tarifa_hora
 
 
@@ -163,10 +156,6 @@ def _id_usuario_valido(valor):
     except (TypeError, ValueError):
         raise HTTPException(status_code=401, detail="Sesion no valida, inicia sesion de nuevo")
 
-
-# ---------------------------------------------------------------
-# 1. GET /parqueaderos
-# ---------------------------------------------------------------
 @router_parqueaderos.get("")
 def listar_parqueaderos():
     ahora = _ahora_utc()
@@ -174,7 +163,7 @@ def listar_parqueaderos():
     cursor = conexion.cursor()
 
     try:
-        # Un espacio esta ocupado "ahora" si tiene una reserva activa que cubre este momento
+    
         cursor.execute(
             """
             SELECT p.id_parqueadero, p.nombre, COALESCE(p.sector, p.direccion),
@@ -229,16 +218,11 @@ def listar_parqueaderos():
 
     return list(resultado.values())
 
-
-# ---------------------------------------------------------------
-# 2. POST /reservas
-# ---------------------------------------------------------------
 @router_reservas.post("")
 def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
 
     id_usuario = _id_usuario_valido(usuario["id_usuario"])
 
-    # El usuario sale del token; si el cuerpo trae otro id, es un intento de reservar por otra persona
     if datos.id_usuario not in (None, "") and str(datos.id_usuario) != str(id_usuario):
         raise HTTPException(
             status_code=403,
@@ -247,7 +231,7 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
 
     placa, fecha, inicio, fin = validar_reserva(datos, _ahora())
     hora_inicio, hora_fin = datos.hora_inicio, datos.hora_fin
-    # Fechas completas en UTC, tal como se guardan en la base
+
     entrada = _a_utc(datetime(fecha.year, fecha.month, fecha.day, inicio // 60, inicio % 60))
     salida = _a_utc(datetime(fecha.year, fecha.month, fecha.day, fin // 60, fin % 60))
 
@@ -255,8 +239,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
     cursor = conexion.cursor()
 
     try:
-        # Se bloquea la fila del parqueadero: dos reservas al mismo tiempo en el
-        # mismo parqueadero se atienden una tras otra y nunca reciben el mismo espacio.
         cursor.execute(
             """
             SELECT nombre, apertura, cierre, tarifa_carro, tarifa_moto
@@ -279,7 +261,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
                 detail=f"El horario debe estar entre {_hhmm(apertura)} y {_hhmm(cierre)}"
             )
 
-        # La misma placa no puede tener otra reserva activa que se cruce (en cualquier parqueadero)
         cursor.execute(
             """
             SELECT 1 FROM public.reservas
@@ -295,7 +276,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
                 detail="Esa placa ya tiene una reserva en ese horario"
             )
 
-        # reservas.placa apunta a vehiculos: la placa debe existir y ser de este usuario
         cursor.execute(
             "SELECT id_usuario, tipo_vehiculo FROM public.vehiculos WHERE placa = %s FOR UPDATE",
             (placa,)
@@ -313,7 +293,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
                 detail=f"Esa placa esta registrada como {vehiculo[1]}"
             )
 
-        # Primer espacio libre del tipo de vehiculo en ese horario
         cursor.execute(
             """
             SELECT e.id_espacio, e.numero_espacio
@@ -367,7 +346,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
         raise
 
     except pg_errors.ExclusionViolation:
-        # La base tambien protege contra cruces (reservas_sin_traslape)
         conexion.rollback()
         raise HTTPException(
             status_code=409,
@@ -397,10 +375,6 @@ def crear_reserva(datos: DatosReserva, usuario=Depends(usuario_actual)):
         "estado": "activa",
     }
 
-
-# ---------------------------------------------------------------
-# 3. GET /reservas?id_usuario=...
-# ---------------------------------------------------------------
 @router_reservas.get("")
 def listar_reservas(id_usuario: Optional[str] = None, usuario=Depends(usuario_actual)):
 
@@ -438,10 +412,6 @@ def listar_reservas(id_usuario: Optional[str] = None, usuario=Depends(usuario_ac
 
     return [_reserva_json(f) for f in filas]
 
-
-# ---------------------------------------------------------------
-# 4. POST /reservas/{id}/cancelar
-# ---------------------------------------------------------------
 @router_reservas.post("/{id_reserva}/cancelar")
 def cancelar_reserva(id_reserva: int, usuario=Depends(usuario_actual)):
 

@@ -10,9 +10,6 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Páginas que pueden hablar con este backend.
-# La URL del frontend va en la variable de entorno ORIGENES_EXTRA (con https:// y
-# sin "/" al final). Si son varias, se separan con coma.
 ORIGENES_PERMITIDOS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
