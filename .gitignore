@@ -1,5 +1,26 @@
-node_modules
-dist
-.env
+# Dependencias y compilados de Frontend (React / Vite)
+node_modules/
+dist/
+build/
+*.local
+
+# Entornos virtuales y compilados de Backend (Python / FastAPI)
+venv/
+.venv/
+env/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Variables de entorno y llaves privadas
+.env
+.env.*
+!.env.example
+*.pem
+
+# Archivos de editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
