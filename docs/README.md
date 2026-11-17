@@ -4,86 +4,123 @@
 ---
 
 ## 1. Equipo de Trabajo y Roles
-* **Gestión de Requerimientos:** Sebastian Alberto Vargas Rico
-* **Desarrollo Backend:** Kevin Peña Pulido
-* **Desarrollo Frontend:** Juan Sebastian Adarme Isaza 
-* **Pruebas y Aseguramiento de Calidad (QA):** Joseph Steven Hernandez Bernal
+- **Gestión de Requerimientos:** Sebastian Alberto Vargas Rico
+- **Desarrollo Backend:** Kevin Peña Pulido
+- **Desarrollo Frontend:** Juan Sebastian Adarme Isaza 
+- **Pruebas y Aseguramiento de Calidad (QA):** Joseph Steven Hernandez Bernal
 
 ---
 
-## 2. Stack Tecnológico y Despliegue (Infraestructura 100% Gratuita en Producción)
+## 2. Stack Tecnológico y Despliegue en Producción (AWS & Cloud)
 
-* **Frontend:** React + Tailwind CSS (Alojado en **Vercel** con despliegue continuo desde GitHub y HTTPS automático).
-* **Backend:** Python con **FastAPI** (Alojado en **Render** operando en puerto seguro 443 con certificado TLS/SSL mediante Let's Encrypt).
-* **Base de Datos Relacional:** PostgreSQL alojado en **Supabase** (Modelo E-R completo implementado desde la fase inicial).
-* **Autenticación Multifactor (2FA):** Implementación nativa en Python con `pyotp` y `qrcode` (Estándar TOTP RFC 6238, compatible con la app móvil **Microsoft Authenticator**).
-* **Control de Versiones & Trabajo Colaborativo:** Git & GitHub (Repositorio privado `parqueadero-TRIA`, flujo con ramas `main` para código probado y `dev` para desarrollo activo, integrado con revisiones obligatorias por Pull Requests).
+- **Frontend:** React + Vite + Tailwind CSS + Leaflet / OpenStreetMap (Alojado en **AWS Amplify** con despliegue continuo desde GitHub y distribución global con HTTPS automático mediante **AWS CloudFront**).
+- **Backend:** Python con **FastAPI** (Alojado en una instancia **AWS EC2** ejecutando el servidor ASGI Uvicorn).
+- **Base de Datos Relacional:** PostgreSQL alojado en **Supabase** (Modelo E-R completo con gestión de usuarios, parqueaderos, reservas y transacciones).
+- **Autenticación Multifactor (2FA):** Implementación nativa en Python con `pyotp` y `qrcode` (Estándar TOTP RFC 6238, integrado con **Microsoft Authenticator**).
+- **Pasarela de Pagos:** Integración con **Mercado Pago (Checkout Pro)** mediante generación de preferencias (`init_point`) y confirmación automática por Webhooks.
+- **Control de Versiones & Trabajo Colaborativo:** Git & GitHub (Repositorio privado `parqueadero-TRIA`, flujo con ramas `dev` $\rightarrow$ `testing` $\rightarrow$ `main` integrado mediante **Pull Requests**).
 
 ---
 
-## 3. Estructura Modular del Proyecto y Organización de Archivos
+## 3. Estructura Modular Actual del Proyecto
 
-Para garantizar el orden y evitar conflictos de código (*merge conflicts*) en Git, la solución se organiza en archivos independientes(Estructura Inicial):
+La solución mantiene una arquitectura desacoplada entre servidor API y aplicación cliente[cite: 4, 5]:
 
 ```text
 parqueadero-TRIA/
 ├── backend/                  <-- API REST en FastAPI (Kevin)
 │   ├── app/
-│   │   ├── main.py           <-- Punto de entrada principal
+│   │   ├── main.py           <-- Punto de entrada principal y configuración CORS
 │   │   ├── database.py       <-- Conexión a PostgreSQL en Supabase
-│   │   ├── models/           <-- Definición de modelos/tablas (usuarios, vehiculos, reservas)
-│   │   ├── routers/          <-- Rutas separadas (auth.py, vehiculos.py, reservas.py, reportes.py)
-│   │   └── utils/            <-- Lógica 2FA (TOTP/QR), generación de PDF e integración de emails
-│   └── requirements.txt      <-- Librerías requeridas
+│   │   ├── models/           <-- Definición de esquemas y modelos de datos
+│   │   ├── routers/          <-- Endpoints modulares
+│   │   │   ├── auth.py           <-- Registro, Login y validación 2FA
+│   │   │   ├── pagos.py          <-- Creación de preferencias y Webhooks Mercado Pago
+│   │   │   ├── parqueaderos.py   <-- Consulta de parqueaderos, tarifas y disponibilidad
+│   │   │   └── usuarios.py       <-- Gestión de perfiles y roles (RBAC)
+│   │   └── utils/            <-- Utilidades del sistema
+│   │       ├── correo.py         <-- Envío de notificaciones y comprobantes por email
+│   │       ├── seguridad.py      <-- Hash de contraseñas y tokens JWT
+│   │       └── totp.py           <-- Generación de secretos TOTP y QR (Microsoft Authenticator)
+│   ├── .env.example          <-- Plantilla de variables de entorno requeridas
+│   └── requirements.txt      <-- Dependencias de Python
 │
-├── frontend/                 <-- Single Page Application en React + Tailwind (Juan)
-│   ├── index.html            <-- Archivo contenedor base
-│   ├── package.json          <-- Configuración de dependencias
+├── frontend/                 <-- Single Page Application en React + Vite (Juan)
+│   ├── index.html            <-- Contenedor HTML base
+│   ├── package.json          <-- Dependencias y scripts de compilación
 │   └── src/
-│       ├── main.jsx          <-- Renderizado principal de React
-│       ├── App.jsx           <-- Enrutador de vistas principales
-│       ├── components/       <-- Componentes reutilizables (Navbar, Botones, Modales, Cards)
-│       ├── services/         <-- Servicios de consumo de API REST (api.js)
-│       └── pages/            <-- Vistas dinámicas según el rol autenticado
-│           ├── Login.jsx             <-- Acceso unificado + Código QR de Microsoft Authenticator
-│           ├── ClienteDashboard.jsx  <-- Portal del cliente (Mapa, Reserva de cupos y Vehículos)
-│           └── PanelGestion.jsx      <-- Módulo para Operador y Admin (Control de entradas/salidas, espacios, cobros, métricas y clave de autorización)
+│       ├── main.jsx          <-- Punto de montaje de React
+│       ├── App.jsx           <-- Enrutador de vistas y protección por roles
+│       ├── components/       <-- Componentes modulares de interfaz
+│       │   ├── DetalleParqueadero.jsx  <-- Información y tarifas del parqueadero seleccionado
+│       │   ├── FormularioReserva.jsx   <-- Creación de reservas y liquidación de cobro
+│       │   ├── HeaderPublico.jsx       <-- Barra de navegación para visitantes
+│       │   ├── MapaParqueaderos.jsx    <-- Mapa interactivo con Leaflet / OpenStreetMap
+│       │   ├── MisReservas.jsx         <-- Listado e historial de reservas del cliente
+│       │   ├── Navbar.jsx              <-- Barra de navegación autenticada
+│       │   ├── TarjetaAuth.jsx         <-- Contenedor visual para formularios de acceso
+│       │   └── estilos.js              <-- Constantes y utilidades de diseño
+│       ├── pages/            <-- Vistas principales según flujo y rol
+│       │   ├── Home.jsx                <-- Página de aterrizaje pública
+│       │   ├── Registro.jsx            <-- Creación de cuenta de usuario
+│       │   ├── Login.jsx               <-- Inicio de sesión con credenciales
+│       │   ├── Verificar2FA.jsx        <-- Validación de código dinámico de Microsoft Authenticator
+│       │   ├── ClienteDashboard.jsx    <-- Portal del cliente (Mapa, disponibilidad y reservas)
+│       │   ├── PagoResultado.jsx       <-- Pantalla de retorno tras pago en Mercado Pago
+│       │   └── PanelGestion.jsx        <-- Módulo operativo y administrativo
+│       ├── services/         <-- Consumo de API REST
+│       │   ├── api.js                  <-- Cliente HTTP configurado hacia AWS EC2
+│       │   └── parqueaderos.js         <-- Peticiones de parqueaderos y disponibilidad
+│       └── utils/
+│           └── reservas.js             <-- Formateo y validaciones de reservas
 │
-└── docs/                     <-- Gestión del Proyecto (Sebastian y Steven)
-    ├── README.md             <-- Especificación de Requisitos del Sistema (SRS)
-    └── casos_de_prueba.md    <-- Plan de Pruebas e Historial de Cobertura
+├── docs/                     <-- Gestión del Proyecto (Sebastian y Steven)
+│   ├── README.md             <-- Especificación de Requisitos del Sistema (SRS)
+│   └── casos_de_prueba.md    <-- Plan de Pruebas e Historial de Cobertura
+│
+└── amplify.yml               <-- Configuración de build y despliegue continuo en AWS Amplify
 ```
 
-## 4. Requerimientos Funcionales (RF)
+## 4. Estado Actual y Funcionalidades Implementadas
 
-### Módulo 1: Autenticación Multifactor y Control de Acceso (Entrega Prioritaria - Martes)
-* **RF1.1 - Registro de Usuarios:** Permite la creación de cuentas especificando nombre, correo electrónico, rol y contraseña con encriptación segura.
-* **RF1.2 - Vinculación de Microsoft Authenticator (2FA):** El backend en Python genera una clave secreta única y un código QR dinámico para que el usuario vincule la cuenta en su aplicación móvil Microsoft Authenticator.
-* **RF1.3 - Validación de Token Dinámico:** Al iniciar sesión, el sistema valida la combinación de usuario/contraseña junto con el token dinámico de 6 dígitos activo en la app (expiración de 30 segundos).
-* **RF1.4 - Control de Acceso Basado en Roles (RBAC):** La plataforma restringe vistas y acciones según tres perfiles:
-  1. *Cliente:* Gestiona sus vehículos, consulta mapas de disponibilidad y crea reservas.
-  2. *Operador:* Registra la entrada/salida de vehículos y cobra tarifas en sitio.
-  3. *Administrador:* Configura tarifas, gestiona usuarios y analiza gráficos de gestión.
-
-### Módulo 2: Gestión de Vehículos y Espacios de Parqueadero
-* **RF2.1 - Registro e Histórico de Vehículos:** Permite a los clientes inscribir y asociar sus vehículos indicando tipo (carro, moto) y número de placa.
-* **RF2.2 - Monitoreo de Disponibilidad en Tiempo Real:** Interfaz para consultar el estado actual de los cupos (disponible, ocupado, reservado, en mantenimiento).
-
-### Módulo 3: Sistema de Reservas e Inteligencia de Hábitos
-* **RF3.1 - Gestión de Reservas:** Módulo interactivo que permite seleccionar fecha, hora de llegada/salida y reservar un espacio disponible.
-* **RF3.2 - Recomendación Basada en Hábitos:** Algoritmo en Python que analiza la frecuencia y tiempos promedios de permanencia para ofrecer recomendaciones personalizadas y beneficios/descuentos a usuarios frecuentes.
-
-### Módulo 4: Facturación, Notificaciones y Reportes Estadísticos
-* **RF4.1 - Liquidación Automática de Tarifas:** Cálculo exacto del valor a pagar según el tipo de vehículo, tiempo de permanencia y tarifas vigentes.
-* **RF4.2 - Emisión de Facturas en PDF:** El backend procesa el pago y genera automáticamente un comprobante de pago/factura en formato PDF.
-* **RF4.3 - Notificación Automática vía Email:** Despacho del comprobante PDF en tiempo real hacia la cuenta de correo electrónico registrada del usuario.
-* **RF4.4 - Dashboard Estadístico:** Panel administrativo con gráficos interactivos (Chart.js / ApexCharts) que proyectan ocupación por hora, volumen de tráfico e historial de ingresos.
+- **Autenticación y Seguridad 2FA (Operativo):** Registro e inicio de sesión funcional con vinculación de código QR y validación de token dinámico de 6 dígitos mediante **Microsoft Authenticator**.
+- **Mapa Interactivo de Parqueaderos (Operativo):** Visualización geográfica con **Leaflet / OpenStreetMap**, selección de parqueaderos, consulta de tarifas y estado de cupos en tiempo real.
+- **Gestión de Reservas (Operativo):** Creación de reservas desde el portal del cliente con cálculo automático de tarifa (primera reserva sin recargo de plataforma; reservas posteriores con tarifa de servicio de $2.000 COP).
+- **Pasarela de Pagos con Mercado Pago (Operativo):** Redirección a Checkout Pro (`init_point`), procesamiento de pagos y captura de retorno (`PagoResultado.jsx`) con confirmación mediante Webhook en FastAPI.
+- **Notificaciones por Correo (Operativo):** Envío automático de confirmaciones y notificaciones al correo del usuario registrado.
 
 ---
 
-## 5. Requerimientos No Funcionales (RNF)
+## 5. Requerimientos Funcionales (RF)
 
-* **RNF1 - Seguridad de Comunicaciones:** Todo el intercambio de información cliente-servidor se realiza obligatoriamente mediante HTTPS sobre el puerto seguro 443.
-* **RNF2 - Prohibición de Localhost:** Toda demostración y prueba debe ejecutarse en servidores en la nube en producción (Vercel, Render y Supabase).
-* **RNF3 - Arquitectura sin Costo ($0):** Operación estricta bajo los planes gratuitos (*Free Tier*) de las herramientas seleccionadas.
-* **RNF4 - Mantenibilidad y Modularidad:** Código separado en capas de abstracción (routers, componentes, modelos) para facilitar mantenibilidad y colaboración en Git.
+### Módulo 1: Autenticación Multifactor y Control de Acceso
+- **RF1.1 - Registro de Usuarios:** Creación de cuentas con nombre, correo electrónico, rol y contraseña encriptada.
+- **RF1.2 - Vinculación de Microsoft Authenticator (2FA):** Generación de clave secreta única y código QR dinámico en Python para vincular la cuenta en la app móvil.
+- **RF1.3 - Validación de Token Dinámico:** Verificación del código TOTP de 6 dígitos (ventana de 30 segundos) tras validar usuario y contraseña.
+- **RF1.4 - Control de Acceso Basado en Roles (RBAC):** Redirección y restricción de vistas según perfil (*Cliente*, *Operador*, *Administrador* y *Superadmin*).
+
+## 2. Stack Tecnológico y Despliegue en Producción (AWS & Cloud)
+
+- **Frontend:** React + Vite + Tailwind CSS + Leaflet / OpenStreetMap (Alojado en **AWS Amplify** con despliegue continuo desde GitHub y HTTPS automático).
+- **Backend:** Python con **FastAPI** (Alojado en una instancia **AWS EC2** ejecutando Uvicorn y distribuido mediante **AWS CloudFront** para habilitar conexión segura HTTPS).
+- **Base de Datos Relacional:** PostgreSQL alojado en **Supabase** (Modelo E-R completo con gestión de usuarios, parqueaderos, reservas y transacciones).
+- **Autenticación Multifactor (2FA):** Implementación nativa en Python con `pyotp` y `qrcode` (Estándar TOTP RFC 6238, integrado con **Microsoft Authenticator**).
+- **Pasarela de Pagos:** Integración con **Mercado Pago (Checkout Pro)** mediante generación de preferencias (`init_point`) y confirmación automática por Webhooks hacia la URL segura de CloudFront.
+- **Control de Versiones & Trabajo Colaborativo:** Git & GitHub (Repositorio privado `parqueadero-TRIA`, flujo con ramas `dev` $\rightarrow$ `testing` $\rightarrow$ `main` integrado mediante **Pull Requests**).
+
+### Módulo 3: Sistema de Reservas y Pagos Digitales
+- **RF3.1 - Creación y Gestión de Reservas:** Selección de parqueadero, horario y confirmación de reserva desde el panel del cliente.
+- **RF3.2 - Liquidación Dinámica y Cobro Online:** Cálculo del monto total (tarifa base en primera reserva; tarifa base + $2.000 COP de servicio desde la segunda reserva) y pago integrado con **Mercado Pago**.
+
+### Módulo 4: Operación, Notificaciones y Reportes
+- **RF4.1 - Control Operativo de Ingresos y Salidas:** Validación de reservas activas y registro de movimiento vehicular desde el panel de gestión.
+- **RF4.2 - Notificación Automática vía Email:** Despacho de confirmaciones de reserva y pago al correo electrónico del cliente.
+- **RF4.3 - Dashboard Administrativo:** Visualización de métricas de ocupación, flujo vehicular e ingresos consolidados.
+
+---
+
+## 6. Requerimientos No Funcionales (RNF)
+
+- **RNF1 - Despliegue en Nube (AWS):** Aplicación ejecutándose en entornos productivos sobre **AWS Amplify** (Frontend), **AWS EC2 + AWS CloudFront** (Backend API) y **Supabase** (Base de datos).
+- **RNF2 - Seguridad de Comunicaciones y Credenciales:** Tráfico extremo a extremo cifrado mediante HTTPS (Amplify en frontend y CloudFront en backend) y gestión estricta de llaves privadas mediante variables de entorno (`.env`) excluidas del control de versiones.
+- **RNF3 - Mantenibilidad y Flujo Git:** Arquitectura modular por capas y control de cambios estructurado mediante ramas (`dev` $\rightarrow$ `testing` $\rightarrow$ `main`) con revisión por Pull Requests.
