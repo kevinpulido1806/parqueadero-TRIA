@@ -13,6 +13,7 @@ import time
 
 from app.database import obtener_conexion
 from app.utils.correo import enviar_codigo_verificacion
+from app.utils.seguridad import crear_token
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
 
@@ -404,7 +405,9 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 status_code=401,
                 detail="Codigo de autenticacion incorrecto"
             )
-
+        
+        # Se crea el token antes de gastar el codigo, por si falta configurar JWT_SECRET        
+        token = crear_token(usuario[0], usuario[4])
         # Un mismo codigo no se puede usar dos veces dentro de su periodo
         periodo = int(time.time() // 30)
 
@@ -425,7 +428,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
             conexion.commit()
 
         return {
-            "mensaje": "Inicio de sesion exitoso",
+            "mensaje": "Inicio de sesion exitoso", "token": token,
             "usuario": {
                 "id_usuario": str(usuario[0]),
                 "id_microsoft": usuario[1],
