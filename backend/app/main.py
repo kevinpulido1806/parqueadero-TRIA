@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import auth, parqueaderos, pagos
+from app.routers import auth, parqueaderos, pagos, operador, admin, superadmin, facturas
 
 app = FastAPI(
     title="FAST API",
@@ -27,6 +27,10 @@ app.include_router(auth.router)
 app.include_router(parqueaderos.router_parqueaderos)
 app.include_router(parqueaderos.router_reservas)
 app.include_router(pagos.router_pagos)
+app.include_router(facturas.router_facturas)
+app.include_router(operador.router_operador)
+app.include_router(admin.router_admin)
+app.include_router(superadmin.router_superadmin)
 
 @app.get("/")
 def inicio():

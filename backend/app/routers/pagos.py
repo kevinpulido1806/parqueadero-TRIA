@@ -139,7 +139,19 @@ def webhook(request: Request):
         if cursor.rowcount == 0:
             print(f"Pago {id_pago} aprobado pero la reserva {id_reserva} no se actualizo "
             "(ya estaba confirmada o el monto no coincide)")
-
+        # Registro del pago (alimenta historial, facturas y metricas). Idempotente por id_mp.
+        cursor.execute(
+            """
+            INSERT INTO public.pagos
+            (id_usuario, id_reserva, valor, metodo_pago, estado_pago, id_mp)
+            SELECT r.id_usuario, r.id_reserva, %s, %s, 'aprobado', %s
+            FROM public.reservas r
+            WHERE r.id_reserva = %s AND r.estado = 'confirmada' AND r.costo_estimado = %s
+            ON CONFLICT (id_mp) DO NOTHING
+            """,
+            (pago["transaction_amount"], pago.get("payment_method_id") or "mercadopago",
+             str(id_pago), id_reserva, pago["transaction_amount"]),
+        )
         conexion.commit()
     except Exception as error:
         conexion.rollback()

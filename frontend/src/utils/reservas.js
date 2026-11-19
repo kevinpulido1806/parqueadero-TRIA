@@ -76,3 +76,12 @@ export function estadoCupos(parqueadero) {
   if (libres / total <= 0.25) return { texto: 'Pocos cupos', color: '#d97706' }
   return { texto: 'Disponible', color: '#16a34a' }
 }
+
+// ---------- Estado que ve el cliente en sus reservas, según la hora actual ----------
+export function estadoVisible(r) {
+  if (r.estado === 'cancelada') return { id: 'cancelada', texto: 'Cancelada', clase: 'bg-gray-100 text-gray-600' }
+  const ahora = new Date()
+  if (new Date(`${r.fecha}T${r.hora_fin}`) <= ahora) return { id: 'finalizada', texto: 'Finalizada', clase: 'bg-gray-100 text-gray-600' }
+  if (new Date(`${r.fecha}T${r.hora_inicio}`) <= ahora) return { id: 'en_curso', texto: 'En curso', clase: 'bg-blue-100 text-blue-700' }
+  return { id: 'proxima', texto: 'Próxima', clase: 'bg-green-100 text-green-700' }
+}

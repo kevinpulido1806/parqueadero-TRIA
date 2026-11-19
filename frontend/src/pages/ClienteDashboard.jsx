@@ -132,7 +132,7 @@ export default function ClienteDashboard() {
           </div>
         )}
 
-        <MisReservas reservas={reservas} onCancelar={cancelar} onPagar={pagar} />
+        <MisReservas reservas={reservas} limite={3} onCancelar={cancelar} onPagar={pagar} />
       </main>
     </div>
   )
