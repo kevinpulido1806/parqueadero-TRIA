@@ -27,7 +27,7 @@ return (
         <h1 className={`text-2xl font-bold ${color}`}>{titulo}</h1>
         <p className="text-gray-600">{detalle}</p>
         <Link
-            to="/cliente"
+            to="/app/mapa"
             className="inline-block bg-blue-700 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-800"
         >
             Ir a mis reservas

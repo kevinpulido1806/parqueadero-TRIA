@@ -351,7 +351,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
             """
             SELECT id_usuario, id_microsoft, nombre, correo,
             rol, puntos_fidelidad, contador_cancelaciones,
-            contrasena, secreto_2fa, "2fa_activo"
+            contrasena, secreto_2fa, "2fa_activo", activo
             FROM public.usuarios
             WHERE correo = %s
             """,
@@ -377,7 +377,11 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 status_code=401,
                 detail="Correo o contraseña incorrectos"
             )
-
+        if usuario[10] is False:
+            raise HTTPException(
+                status_code=403,
+                detail="Tu cuenta esta desactivada. Habla con el administrador"
+            )
         codigo = (datos.codigo or "").strip()
 
         # Paso 1 (sin codigo): solo se validaron correo y clave.

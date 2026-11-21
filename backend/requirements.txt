@@ -8,3 +8,4 @@ qrcode[pil]
 bcrypt
 PyJWT
 mercadopago
+fpdf2

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import TarjetaAuth from '../components/TarjetaAuth'
 import { campo, boton } from '../components/estilos'
-import { confirmar2fa, confirmarAutenticador, iniciarSesion, guardarSesion } from '../services/api'
+import { confirmar2fa, confirmarAutenticador, iniciarSesion, guardarSesion, rutaPorRol } from '../services/api'
 
 // Segunda pantalla con código de 6 dígitos.
 // modo="registro":
@@ -49,7 +49,7 @@ export default function Verificar2FA({ modo }) {
       } else {
         const sesion = await iniciarSesion({ correo, clave, codigo })
         guardarSesion(sesion)
-        navigate(sesion.usuario.rol === 'cliente' ? '/cliente' : '/gestion')
+                navigate(rutaPorRol(sesion.usuario.rol))
       }
     } catch (err) {
       setError(err.message)
