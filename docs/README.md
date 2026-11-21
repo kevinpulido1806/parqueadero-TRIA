@@ -131,7 +131,10 @@ El alcance funcional completo de TRIA comprende **20 Casos de Uso** distribuidos
 ## 6. Requerimientos Funcionales (RF)
 
 ### Módulo 1: Autenticación Multifactor y Control de Acceso
-- **RF1.1 - Registro de Usuarios:** Creación de cuentas con nombre, correo electrónico, rol y contraseña encriptada.
+- **RF1.1 - Registro Jerárquico de Usuarios:** Creación de cuentas con contraseña encriptada y asignación controlada de rol según origen:
+  - *Registro público:* Crea exclusivamente cuentas con rol **Cliente**.
+  - *Desde Panel Administrador:* Un **Admin** crea cuentas con rol **Operador** vinculadas a sus parqueaderos.
+  - *Desde Panel Superadmin:* El **Superadmin** crea cuentas de **Administrador** y gestiona (crea, edita o elimina) cualquier rol del sistema.
 - **RF1.2 - Vinculación de Microsoft Authenticator (2FA):** Generación de clave secreta única y código QR dinámico en Python para vincular la cuenta en la app móvil.
 - **RF1.3 - Validación de Token Dinámico:** Verificación del código TOTP de 6 dígitos (ventana de 30 segundos) tras validar usuario y contraseña.
 - **RF1.4 - Control de Acceso Basado en Roles (RBAC):** Redirección y restricción de vistas según perfil (*Cliente*, *Operador*, *Administrador* y *Superadmin*).
