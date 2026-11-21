@@ -8,7 +8,14 @@ function normalizarRol(rol = '') {
   const r = String(rol).trim().toLowerCase()
   return r === 'admin' ? 'administrador' : r
 }
-
+// A dónde va cada rol después del 2FA
+const RUTAS_POR_ROL = {
+  cliente: '/app/mapa',
+  operador: '/operador',
+  administrador: '/admin',
+  superadmin: '/superadmin',
+}
+export const rutaPorRol = (rol) => RUTAS_POR_ROL[normalizarRol(rol)] || '/login'
 async function post(ruta, datos, mensajeError) {
   let res
   try {
@@ -76,7 +83,8 @@ export async function iniciarSesion({ correo, clave, codigo }) {
     if (codigo.length !== 6) throw new Error('El código debe tener 6 dígitos')
     // Para probar roles: usa un correo con "admin" u "operador"
     let rol = 'cliente'
-    if (correo.includes('admin')) rol = 'administrador'
+        if (correo.includes('super')) rol = 'superadmin'
+    else if (correo.includes('admin')) rol = 'administrador'
     else if (correo.includes('operador')) rol = 'operador'
     return { token: 'demo', usuario: { nombre: correo.split('@')[0], correo, rol } }
   }
