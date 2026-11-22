@@ -66,6 +66,30 @@ CONTENIDO_QR = Template("""
 <strong>Importante:</strong> guarda este correo hasta vincular la app. Este QR es personal: no lo compartas ni lo reenvies.</div>
 """)
 
+# Correo 3: codigo para revincular el 2FA (el cliente perdio su Authenticator)
+CONTENIDO_CODIGO_REVINCULAR = Template("""
+<h1 style="margin:0 0 12px 0;font-size:22px;color:#1e3a8a;">Hola, $nombre</h1>
+<p>Recibimos una solicitud para <strong>revincular el autenticador</strong> de tu cuenta de TRIA.
+Escribe este codigo en la pagina para continuar:</p>
+<div style="text-align:center;margin:24px 0;">
+<div style="display:inline-block;background:#eff6ff;border:2px solid #bfdbfe;border-radius:12px;padding:16px 32px;
+font-size:36px;font-weight:bold;letter-spacing:10px;color:#1e3a8a;">$codigo</div></div>
+<p style="text-align:center;margin:0 0 16px 0;">El codigo vence en <strong>10 minutos</strong>.</p>
+<div style="background:#fef3c7;border-radius:8px;padding:14px 16px;font-size:13px;color:#78350f;">
+<strong>Seguridad:</strong> si no fuiste tu, ignora este mensaje y cambia tu contrasena. Tu autenticador actual
+sigue funcionando hasta que termines la revinculacion.</div>
+""")
+
+# Correo 4: aviso de que el 2FA se revinculo
+CONTENIDO_AVISO_REVINCULACION = Template("""
+<h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">Autenticador revinculado</h1>
+<p>Hola, $nombre. Te avisamos que <strong>se revinculo el 2FA de tu cuenta de TRIA</strong>
+con una aplicacion nueva de autenticacion.</p>
+<p>Desde ahora solo funcionan los codigos del autenticador nuevo.</p>
+<div style="background:#fee2e2;border-radius:8px;padding:14px 16px;font-size:13px;color:#7f1d1d;">
+<strong>Si no fuiste tu</strong>, cambia tu contrasena de inmediato y escribe al administrador de TRIA.</div>
+""")
+
 
 def _config():
     remitente = os.getenv("CORREO_REMITENTE", "").strip()
@@ -114,6 +138,7 @@ def _enviar(msg):
     except Exception as error:
         print("Error al enviar correo:", error)
         return False
+    
 
 def enviar_codigo_verificacion(destino, nombre, codigo):
     """Correo con el codigo de 6 digitos. Devuelve True si salio bien."""
@@ -145,4 +170,31 @@ def enviar_qr_autenticador(destino, nombre, qr_base64):
         base64.b64decode(qr_base64),
         maintype="image", subtype="png", cid="<qr_tria>", filename="qr_tria.png",
     )
+    return _enviar(msg)
+
+
+def enviar_codigo_revinculacion(destino, nombre, codigo):
+    """Correo con el codigo de 6 digitos para revincular el 2FA. Devuelve True si salio bien."""
+    texto = (
+        f"Hola {nombre},\n\n"
+        f"Tu codigo para revincular el autenticador de TRIA es: {codigo}\n"
+        "Vence en 10 minutos. No lo compartas con nadie.\n\n"
+        "Si no fuiste tu, ignora este mensaje.\n"
+    )
+    msg = _armar(destino, f"{codigo} es tu codigo para revincular el 2FA de TRIA", texto,
+    CONTENIDO_CODIGO_REVINCULAR, f"Tu codigo es {codigo}",
+    nombre=escape(nombre), codigo=codigo)
+    return _enviar(msg)
+
+
+def enviar_aviso_revinculacion(destino, nombre):
+    """Aviso de seguridad: el 2FA de la cuenta se revinculo."""
+    texto = (
+        f"Hola {nombre},\n\n"
+        "Se revinculo el 2FA de tu cuenta de TRIA con una aplicacion nueva.\n"
+        "Si no fuiste tu, cambia tu contrasena de inmediato.\n"
+    )
+    msg = _armar(destino, "Se revinculo el 2FA de tu cuenta TRIA", texto,
+    CONTENIDO_AVISO_REVINCULACION, "Se revinculo el autenticador de tu cuenta",
+    nombre=escape(nombre))
     return _enviar(msg)

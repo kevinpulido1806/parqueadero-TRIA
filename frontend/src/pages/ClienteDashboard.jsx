@@ -7,7 +7,7 @@ import MisReservas from '../components/MisReservas'
 import EsperaPago from '../components/EsperaPago'
 import { obtenerSesion } from '../services/api'
 import {
-  obtenerParqueaderos, obtenerMisReservas, cancelarReserva, iniciarPago, abrirVentanaPago, obtenerPerfil,
+  obtenerParqueaderos, obtenerMisReservas, cancelarReserva, iniciarPago, abrirVentanaPago, obtenerPerfil, verificarPago,
 } from '../services/parqueaderos'
 
 const REFRESCO_MS = 30000 // los cupos se actualizan cada 30 segundos
@@ -89,6 +89,8 @@ export default function ClienteDashboard() {
   // Lo usa la pantalla de espera: true cuando la reserva ya figura como pagada
   const consultarPago = useCallback(async () => {
     if (!esperaPago) return false
+    // Primero se confirma con Mercado Pago (por si el webhook no llego) y luego se recarga la lista
+    try { await verificarPago(esperaPago.id) } catch { /* se reintenta en el siguiente ciclo */ }
     const lista = await obtenerMisReservas(idUsuario)
     setReservas(lista)
     return lista.some((r) => r.id === esperaPago.id && r.pagada)

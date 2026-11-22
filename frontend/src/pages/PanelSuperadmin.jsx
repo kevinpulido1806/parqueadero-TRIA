@@ -37,7 +37,7 @@ function TabUsuarios({ miId }) {
   const [guardando, setGuardando] = useState(false)
   const [paraEliminar, setParaEliminar] = useState(null)
   const [eliminando, setEliminando] = useState(false)
-  const [f, setF] = useState({ nombre: '', correo: '', clave: '' })
+  const [f, setF] = useState({ nombre: '', correo: '', clave: '', rol: 'administrador' })
 
   const cargar = useCallback(async () => {
     try {
@@ -57,7 +57,7 @@ function TabUsuarios({ miId }) {
     try {
       const r = await crearAdmin(f)
       setAviso(`${r.mensaje}. Entrégale la clave temporal por un canal seguro.`)
-      setF({ nombre: '', correo: '', clave: '' })
+      setF({ nombre: '', correo: '', clave: '', rol: 'administrador' })
       await cargar()
     } catch (err) {
       setError(err.message)
@@ -99,14 +99,26 @@ function TabUsuarios({ miId }) {
       <Avisos aviso={aviso} error={error} onCerrar={() => { setAviso(''); setError('') }} />
 
       <section className="bg-white p-6 rounded-xl shadow">
-        <h2 className="text-xl font-bold mb-4">Crear administrador de parqueadero</h2>
-        <form onSubmit={crear} className="grid gap-4 sm:grid-cols-3">
+        <h2 className="text-xl font-bold mb-4">Crear administrador o superadmin</h2>
+        <form onSubmit={crear} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <input className={campo} placeholder="Nombre completo" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required />
           <input className={campo} type="email" placeholder="Correo" value={f.correo} onChange={(e) => setF({ ...f, correo: e.target.value })} required />
           <input className={campo} placeholder="Clave temporal (mín. 8)" minLength={8} autoComplete="off"
             value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} required />
-          <div className="sm:col-span-3">
-            <button className={`${boton} sm:w-auto sm:px-8`} disabled={guardando}>{guardando ? 'Creando...' : 'Crear administrador'}</button>
+          <select className={campo} value={f.rol} onChange={(e) => setF({ ...f, rol: e.target.value })} aria-label="Rol de la cuenta nueva">
+            <option value="administrador">Administrador de parqueadero</option>
+            <option value="superadmin">Superadmin</option>
+          </select>
+          {f.rol === 'superadmin' && (
+            <p className="sm:col-span-2 lg:col-span-4 text-sm text-amber-800 bg-amber-50 p-3 rounded-lg">
+              Un superadmin tiene acceso total al sistema (cuentas, pagos y métricas). Por seguridad, su cuenta no se
+              puede desactivar ni eliminar desde este panel.
+            </p>
+          )}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <button className={`${boton} sm:w-auto sm:px-8`} disabled={guardando}>
+              {guardando ? 'Creando...' : f.rol === 'superadmin' ? 'Crear superadmin' : 'Crear administrador'}
+            </button>
           </div>
         </form>
       </section>

@@ -12,8 +12,11 @@ import secrets
 import time
 
 from app.database import obtener_conexion
-from app.utils.correo import enviar_codigo_verificacion
+from app.utils.correo import (
+    enviar_codigo_verificacion, enviar_codigo_revinculacion, enviar_aviso_revinculacion,
+)
 from app.utils.seguridad import crear_token
+from app.utils.suscripciones import aplicar_mora
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
 
@@ -96,7 +99,7 @@ def registrar(datos: DatosRegistro):
     try:
         # Comprobar si el correo ya existe
         cursor.execute(
-            'SELECT id_usuario, "2fa_activo" FROM public.usuarios WHERE correo = %s',
+            'SELECT id_usuario, "2fa_activo" FROM public.usuarios WHERE lower(correo) = lower(%s)',
             (datos.correo,)
         )
         existente = cursor.fetchone()
@@ -270,7 +273,7 @@ def confirmar_autenticador(datos: DatosConfirmacion):
 
     try:
         cursor.execute(
-            'SELECT id_usuario FROM public.usuarios WHERE correo = %s',
+            'SELECT id_usuario FROM public.usuarios WHERE lower(correo) = lower(%s)',
             (datos.correo,)
         )
 
@@ -293,7 +296,7 @@ def confirmar_autenticador(datos: DatosConfirmacion):
             """,
             (
                 pendiente["nombre"],
-                datos.correo,
+                datos.correo.strip().lower(),
                 pendiente["clave_hash"],
                 "cliente",
                 pendiente["secreto"]
@@ -347,13 +350,15 @@ def iniciar_sesion(datos: DatosInicioSesion):
     cursor = conexion.cursor()
 
     try:
+        aplicar_mora(cursor)
+        conexion.commit()
         cursor.execute(
             """
             SELECT id_usuario, id_microsoft, nombre, correo,
             rol, puntos_fidelidad, contador_cancelaciones,
             contrasena, secreto_2fa, "2fa_activo", activo
             FROM public.usuarios
-            WHERE correo = %s
+            WHERE lower(correo) = lower(%s)
             """,
             (datos.correo,)
         )
@@ -458,3 +463,167 @@ def iniciar_sesion(datos: DatosInicioSesion):
     finally:
         cursor.close()
         conexion.close()
+
+REVINCULACIONES = {}
+MSJ_CREDENCIALES = "Correo o contraseña incorrectos"
+
+
+class DatosSolicitudRevinculacion(BaseModel):
+    correo: EmailStr
+    clave: str
+
+
+def _usuario_para_revincular(correo):
+    """(id, nombre, correo, hash_clave, activo) o None."""
+    conexion = obtener_conexion()
+    if conexion is None:
+        raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
+    cursor = conexion.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT id_usuario, nombre, correo, contrasena, activo
+            FROM public.usuarios WHERE lower(correo) = lower(%s)
+            """,
+            (correo,),
+        )
+        return cursor.fetchone()
+    except Exception as error:
+        print("Error al buscar usuario para revincular:", error)
+        raise HTTPException(status_code=500, detail="No se pudo procesar la solicitud")
+    finally:
+        cursor.close()
+        conexion.close()
+
+
+def _clave_valida(usuario, clave):
+    return bool(usuario) and bcrypt.checkpw(
+        clave.encode("utf-8"), usuario[3].encode("utf-8")
+    )
+
+
+def _contar_intento(llave, pendiente, mensaje_final):
+    """Suma un intento fallido; al llegar al limite se borra la solicitud."""
+    pendiente["intentos"] += 1
+    if pendiente["intentos"] >= MAX_INTENTOS:
+        REVINCULACIONES.pop(llave, None)
+        raise HTTPException(status_code=400, detail=mensaje_final)
+
+
+def _pendiente_vigente(llave, exigir_verificado=False):
+    pendiente = REVINCULACIONES.get(llave)
+    if (
+        not pendiente
+        or time.time() > pendiente["expira"]
+        or (exigir_verificado and not pendiente["verificado"])
+    ):
+        REVINCULACIONES.pop(llave, None)
+        raise HTTPException(
+            status_code=400,
+            detail="La solicitud vencio o no existe. Empieza de nuevo la revinculacion",
+        )
+    return pendiente
+
+
+@router.post("/revincular-2fa/solicitar")
+def revincular_solicitar(datos: DatosSolicitudRevinculacion):
+    llave = datos.correo.lower()
+    usuario = _usuario_para_revincular(datos.correo)
+
+    if not _clave_valida(usuario, datos.clave):
+        raise HTTPException(status_code=401, detail=MSJ_CREDENCIALES)
+    if usuario[4] is False:
+        raise HTTPException(
+            status_code=403,
+            detail="Tu cuenta esta desactivada. Habla con el administrador",
+        )
+
+    ahora = time.time()
+    previo = REVINCULACIONES.get(llave)
+    if previo and ahora - previo["creado"] < ESPERA_REENVIO:
+        raise HTTPException(status_code=429, detail="Espera un minuto antes de pedir otro codigo")
+
+    codigo = f"{secrets.randbelow(1000000):06d}"
+    REVINCULACIONES[llave] = {
+        "id_usuario": usuario[0],
+        "codigo_hash": _hash_codigo(codigo),
+        "creado": ahora,
+        "expira": ahora + VIGENCIA_CODIGO,
+        "intentos": 0,
+        "verificado": False,
+        "secreto_nuevo": None,
+    }
+
+    if not enviar_codigo_revinculacion(usuario[2], usuario[1], codigo):
+        REVINCULACIONES.pop(llave, None)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo enviar el correo. Intenta de nuevo en un momento",
+        )
+
+    return {"mensaje": "Te enviamos un codigo de 6 digitos a tu correo"}
+
+
+@router.post("/revincular-2fa/verificar-codigo")
+def revincular_verificar(datos: DatosConfirmacion):
+    llave = datos.correo.lower()
+    pendiente = _pendiente_vigente(llave)
+    usuario = _usuario_para_revincular(datos.correo)
+
+    if not _clave_valida(usuario, datos.clave) or usuario[0] != pendiente["id_usuario"]:
+        _contar_intento(llave, pendiente, "Demasiados intentos. Empieza de nuevo la revinculacion")
+        raise HTTPException(status_code=401, detail=MSJ_CREDENCIALES)
+
+    if not hmac.compare_digest(_hash_codigo(datos.codigo.strip()), pendiente["codigo_hash"]):
+        _contar_intento(llave, pendiente, "Demasiados intentos. Empieza de nuevo la revinculacion")
+        raise HTTPException(status_code=401, detail="Codigo incorrecto")
+
+    if not pendiente["secreto_nuevo"]:
+        pendiente["secreto_nuevo"] = pyotp.random_base32()
+    pendiente["verificado"] = True
+    pendiente["intentos"] = 0
+    pendiente["expira"] = time.time() + VIGENCIA_CODIGO  # tiempo nuevo para escanear
+
+    return {"qr": generar_qr(pendiente["secreto_nuevo"], usuario[2])}
+
+
+@router.post("/revincular-2fa/finalizar")
+def revincular_finalizar(datos: DatosConfirmacion):
+    llave = datos.correo.lower()
+    pendiente = _pendiente_vigente(llave, exigir_verificado=True)
+    usuario = _usuario_para_revincular(datos.correo)
+
+    if not _clave_valida(usuario, datos.clave) or usuario[0] != pendiente["id_usuario"]:
+        _contar_intento(llave, pendiente, "Demasiados intentos. Empieza de nuevo la revinculacion")
+        raise HTTPException(status_code=401, detail=MSJ_CREDENCIALES)
+
+    if not pyotp.TOTP(pendiente["secreto_nuevo"]).verify(datos.codigo.strip(), valid_window=0):
+        _contar_intento(llave, pendiente, "Demasiados intentos. Empieza de nuevo la revinculacion")
+        raise HTTPException(status_code=401, detail="Codigo de autenticacion incorrecto")
+
+    conexion = obtener_conexion()
+    if conexion is None:
+        raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
+    cursor = conexion.cursor()
+    try:
+        cursor.execute(
+            'UPDATE public.usuarios SET secreto_2fa = %s, "2fa_activo" = TRUE WHERE id_usuario = %s',
+            (pendiente["secreto_nuevo"], usuario[0]),
+        )
+        conexion.commit()
+    except Exception as error:
+        conexion.rollback()
+        print("Error al revincular el 2FA:", error)
+        raise HTTPException(status_code=500, detail="No se pudo revincular el autenticador")
+    finally:
+        cursor.close()
+        conexion.close()
+
+
+    ULTIMO_CODIGO_USADO[usuario[0]] = int(time.time() // 30)
+    REVINCULACIONES.pop(llave, None)
+
+    # Aviso de seguridad (si el correo falla, la revinculacion igual queda hecha)
+    enviar_aviso_revinculacion(usuario[2], usuario[1])
+
+    return {"mensaje": "Autenticador revinculado. Ya puedes iniciar sesion con el nuevo codigo"}

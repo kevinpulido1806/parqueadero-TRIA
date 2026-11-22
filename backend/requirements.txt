@@ -9,3 +9,4 @@ bcrypt
 PyJWT
 mercadopago
 fpdf2
+matplotlib

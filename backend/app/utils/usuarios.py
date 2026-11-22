@@ -23,7 +23,7 @@ def crear_usuario(cursor, nombre, correo, clave, rol, id_parqueadero=None):
         """
         INSERT INTO public.usuarios
         (nombre, correo, contrasena, rol, puntos_fidelidad, contador_cancelaciones,
-         secreto_2fa, "2fa_activo", activo, id_parqueadero)
+        secreto_2fa, "2fa_activo", activo, id_parqueadero)
         VALUES (%s, %s, %s, %s, 0, 0, %s, FALSE, TRUE, %s)
         RETURNING id_usuario
         """,

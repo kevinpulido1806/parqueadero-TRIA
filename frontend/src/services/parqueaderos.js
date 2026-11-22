@@ -175,5 +175,13 @@ export async function iniciarPago(idReserva, ventana = null) {
   }
 }
 
+// Le pide al servidor que confirme el pago directo con Mercado Pago (no depende del webhook).
+export const verificarPago = (idReserva, idPago = null) =>
+  llamar(
+    `/pagos/reservas/${idReserva}/verificar${idPago ? `?payment_id=${encodeURIComponent(idPago)}` : ''}`,
+    { method: 'POST' },
+    'No se pudo verificar el pago',
+  )
+
 // Datos del cliente, incluidos los puntos de fidelidad
 export const obtenerPerfil = () => llamar('/usuarios/me', {}, 'No se pudo cargar tu perfil')

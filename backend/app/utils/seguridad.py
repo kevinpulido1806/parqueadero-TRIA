@@ -5,6 +5,7 @@ import jwt
 from fastapi import Depends, Header, HTTPException
 
 from app.database import obtener_conexion
+from app.utils.suscripciones import aplicar_mora
 
 VIGENCIA_TOKEN = 12 * 3600  # 12 horas
 
@@ -81,12 +82,16 @@ def requiere_rol(*roles_permitidos):
         if conexion is None:
             raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
         cursor = conexion.cursor()
+        consulta = "SELECT rol, activo, id_parqueadero FROM public.usuarios WHERE id_usuario = %s"
         try:
-            cursor.execute(
-                "SELECT rol, activo, id_parqueadero FROM public.usuarios WHERE id_usuario = %s",
-                (id_usuario,),
-            )
+            cursor.execute(consulta, (id_usuario,))
             fila = cursor.fetchone()
+            # Suscripcion vencida: el administrador queda desactivado (mora)
+            if fila and fila[1] and normalizar_rol(fila[0]) == "administrador":
+                aplicar_mora(cursor)
+                conexion.commit()
+                cursor.execute(consulta, (id_usuario,))
+                fila = cursor.fetchone()
         finally:
             cursor.close()
             conexion.close()
