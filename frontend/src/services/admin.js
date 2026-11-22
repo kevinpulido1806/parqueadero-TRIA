@@ -1,4 +1,4 @@
-import { llamar, enviar } from './http'
+import { llamar, enviar, descargar } from './http'
 
 export const obtenerMisParqueaderos = () => llamar('/admin/parqueaderos', {}, 'No se pudieron cargar tus parqueaderos')
 export const crearParqueadero = (d) => enviar('/admin/parqueaderos', 'POST', d, 'No se pudo crear el parqueadero')
@@ -13,4 +13,11 @@ export const obtenerMetricasAdmin = (dias, idParqueadero) =>
     `/admin/metricas?dias=${dias}${idParqueadero ? `&id_parqueadero=${idParqueadero}` : ''}`,
     {},
     'No se pudieron cargar las métricas',
+  )
+  
+export const descargarReporteAdmin = (dias, idParqueadero) =>
+  descargar(
+    `/admin/reporte-pdf?dias=${dias}${idParqueadero ? `&id_parqueadero=${idParqueadero}` : ''}`,
+    `reporte-tria-${dias}-dias.pdf`,
+    'No se pudo generar el reporte',
   )

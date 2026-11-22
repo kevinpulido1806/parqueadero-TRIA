@@ -46,6 +46,13 @@ export default function Login() {
       <p className="text-center text-sm text-gray-500 mt-6">
         ¿No tienes cuenta? <Link to="/registro" className="text-blue-700 font-medium">Regístrate</Link>
       </p>
+            <Link
+        to="/revincular-2fa"
+        state={{ correo }}
+        className="block w-full text-center border border-blue-700 text-blue-700 rounded-lg p-3 mt-4 hover:bg-blue-50"
+      >
+        ¿Perdiste acceso a tu Authenticator? Revincular 2FA
+      </Link>
     </TarjetaAuth>
   )
 }

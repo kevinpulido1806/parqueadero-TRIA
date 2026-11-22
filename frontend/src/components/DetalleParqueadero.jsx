@@ -1,4 +1,4 @@
-import { estadoCupos, formatoCOP } from '../utils/reservas'
+import { estadoCupos, tarifaDe, textoTarifa } from '../utils/reservas'
 
 function FilaCupos({ icono, etiqueta, cupos, tarifa }) {
   const porcentaje = cupos.total ? Math.round((cupos.disponibles / cupos.total) * 100) : 0
@@ -11,7 +11,7 @@ function FilaCupos({ icono, etiqueta, cupos, tarifa }) {
       <div className="mt-1 h-2 rounded-full bg-gray-200">
         <div className="h-2 rounded-full bg-blue-600" style={{ width: `${porcentaje}%` }} />
       </div>
-      <p className="mt-1 text-xs text-gray-500">{formatoCOP(tarifa)} por hora</p>
+     <p className="mt-1 text-xs text-gray-500">{textoTarifa(tarifa)}</p>
     </div>
   )
 }
@@ -46,8 +46,8 @@ export default function DetalleParqueadero({ parqueadero, onReservar }) {
         </p>
       </div>
 
-      <FilaCupos icono="🚗" etiqueta="Carros" cupos={parqueadero.cupos.carro} tarifa={parqueadero.tarifas.carro} />
-      <FilaCupos icono="🏍️" etiqueta="Motos" cupos={parqueadero.cupos.moto} tarifa={parqueadero.tarifas.moto} />
+      <FilaCupos icono="🚗" etiqueta="Carros" cupos={parqueadero.cupos.carro} tarifa={tarifaDe(parqueadero, 'carro')} />
+      <FilaCupos icono="🏍️" etiqueta="Motos" cupos={parqueadero.cupos.moto} tarifa={tarifaDe(parqueadero, 'moto')} />
 
       <button
         onClick={onReservar}

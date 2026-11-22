@@ -77,11 +77,61 @@ export function estadoCupos(parqueadero) {
   return { texto: 'Disponible', color: '#16a34a' }
 }
 
-// ---------- Estado que ve el cliente en sus reservas, según la hora actual ----------
+// ---------- Tipo de vehículo según la placa ----------
+// ABC123 = carro, ABC12D = moto. Devuelve null si la placa está incompleta o no es válida.
+export function tipoPorPlaca(placa) {
+  if (PATRONES.carro.regex.test(placa)) return 'carro'
+  if (PATRONES.moto.regex.test(placa)) return 'moto'
+  return null
+}
+
+// ---------- Cobros ----------
+export const CARGO_RESERVA = 2000
+
+// Al sacar el vehículo se cobra lo MENOR entre (minutos × tarifa por minuto) y la tarifa plena
+export function liquidar(minutos, tarifaMinuto, tarifaPlena) {
+  const porMinutos = Math.max(0, minutos) * tarifaMinuto
+  const aplicaTope = tarifaPlena > 0 && porMinutos > tarifaPlena
+  return { porMinutos, aplicaTope, total: aplicaTope ? tarifaPlena : porMinutos }
+}
+
+// Tarifa de un parqueadero para un tipo de vehículo.
+// Formato nuevo: tarifas.carro = { minuto, plena }. Formato anterior: tarifas.carro = 5000 (por hora).
+export function tarifaDe(parqueadero, tipo) {
+  const t = parqueadero?.tarifas?.[tipo]
+  if (t && typeof t === 'object') return { minuto: t.minuto, plena: t.plena }
+  return { hora: t }
+}
+
+export function textoTarifa(t) {
+  if (t?.minuto != null) return `${formatoCOP(t.minuto)} por minuto · tarifa plena ${formatoCOP(t.plena)}`
+  if (t?.hora != null) return `${formatoCOP(t.hora)} por hora`
+  return 'Tarifa no disponible'
+}
+
+export const formatoTiempo = (minutos) => formatoDuracion(Math.max(0, Math.round(minutos)))
+
+// ---------- Estado que ve el cliente en sus reservas ----------
+// El backend manda `estado`: sin_confirmar | confirmada | en_parqueadero | finalizada | no_llego | cancelada
+// y `pagada` (true/false).
+const ESTADOS = {
+  pendiente_pago: { texto: 'Pendiente de pago', clase: 'bg-yellow-100 text-yellow-800' },
+  proxima: { texto: 'Pagada · esperando llegada', clase: 'bg-green-100 text-green-700' },
+  en_parqueadero: { texto: 'En el parqueadero', clase: 'bg-blue-100 text-blue-700' },
+  finalizada: { texto: 'Finalizada', clase: 'bg-gray-100 text-gray-600' },
+  no_llego: { texto: 'No llegó', clase: 'bg-red-100 text-red-700' },
+  cancelada: { texto: 'Cancelada', clase: 'bg-gray-100 text-gray-600' },
+}
+
+function idEstado(r) {
+  if (['cancelada', 'no_llego', 'finalizada', 'en_parqueadero'].includes(r.estado)) return r.estado
+  if (!r.pagada) return 'pendiente_pago'
+  // Reservas antiguas (tenían hora de salida): se deduce por la hora
+  if (r.hora_fin && new Date(`${r.fecha}T${r.hora_fin}`) <= new Date()) return 'finalizada'
+  return 'proxima'
+}
+
 export function estadoVisible(r) {
-  if (r.estado === 'cancelada') return { id: 'cancelada', texto: 'Cancelada', clase: 'bg-gray-100 text-gray-600' }
-  const ahora = new Date()
-  if (new Date(`${r.fecha}T${r.hora_fin}`) <= ahora) return { id: 'finalizada', texto: 'Finalizada', clase: 'bg-gray-100 text-gray-600' }
-  if (new Date(`${r.fecha}T${r.hora_inicio}`) <= ahora) return { id: 'en_curso', texto: 'En curso', clase: 'bg-blue-100 text-blue-700' }
-  return { id: 'proxima', texto: 'Próxima', clase: 'bg-green-100 text-green-700' }
+  const id = idEstado(r)
+  return { id, ...ESTADOS[id] }
 }

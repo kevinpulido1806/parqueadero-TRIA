@@ -1,36 +1,11 @@
 import { calcularCosto } from '../utils/reservas'
-import { obtenerSesion } from './api'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+import { llamar } from './http'
 
 // true = datos de mentira (el backend todavía no tiene estas rutas)
 // false = usa las rutas reales que debe hacer Kevin
 const USAR_MOCK = false
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
-
-async function llamar(ruta, opciones = {}, mensajeError = 'Ocurrió un error, intenta de nuevo') {
-    let res
-  const token = obtenerSesion()?.token
-  try {
-    res = await fetch(`${API_URL}${ruta}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      ...opciones,
-    })
-  } catch {
-    throw new Error('No se pudo conectar con el servidor. Intenta de nuevo en un momento.')
-  }
-  const cuerpo = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const d = cuerpo.detail
-    const texto = Array.isArray(d) ? d.map((e) => e.msg).join('. ') : d
-    throw new Error(texto || mensajeError)
-  }
-  return cuerpo
-}
 
 // ---------------------------------------------------------------
 // DATOS DE MENTIRA (solo para practicar mientras Kevin hace las rutas)
@@ -171,11 +146,34 @@ export async function cancelarReserva(id) {
   return llamar(`/reservas/${id}/cancelar`, { method: 'POST' }, 'No se pudo cancelar la reserva')
 }
 
-export async function iniciarPago(idReserva) {
-  const { init_point } = await llamar(
-    `/pagos/reservas/${idReserva}/crear`,
-    { method: 'POST' },
-    'No se pudo iniciar el pago',
-  )
-  window.location.href = init_point
+// Abre YA una pestaña en blanco. Hay que llamarla dentro del clic del usuario: si se abre
+// después de esperar al servidor, el navegador la bloquea como ventana emergente.
+export function abrirVentanaPago() {
+  const ventana = window.open('', '_blank')
+  if (ventana) {
+    ventana.opener = null
+    ventana.document.title = 'Mercado Pago'
+    ventana.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">Preparando tu pago…</p>'
+  }
+  return ventana
 }
+
+// Pide el link de pago y lo abre en la pestaña nueva (sin sacar al usuario de TRIA).
+export async function iniciarPago(idReserva, ventana = null) {
+  try {
+    const { init_point } = await llamar(
+      `/pagos/reservas/${idReserva}/crear`,
+      { method: 'POST' },
+      'No se pudo iniciar el pago',
+    )
+    if (ventana && !ventana.closed) ventana.location.href = init_point
+    else window.open(init_point, '_blank')
+    return { init_point }
+  } catch (err) {
+    if (ventana && !ventana.closed) ventana.close()
+    throw err
+  }
+}
+
+// Datos del cliente, incluidos los puntos de fidelidad
+export const obtenerPerfil = () => llamar('/usuarios/me', {}, 'No se pudo cargar tu perfil')

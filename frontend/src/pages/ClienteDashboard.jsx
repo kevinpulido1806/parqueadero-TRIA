@@ -4,8 +4,11 @@ import MapaParqueaderos from '../components/MapaParqueaderos'
 import DetalleParqueadero from '../components/DetalleParqueadero'
 import FormularioReserva from '../components/FormularioReserva'
 import MisReservas from '../components/MisReservas'
+import EsperaPago from '../components/EsperaPago'
 import { obtenerSesion } from '../services/api'
-import { obtenerParqueaderos, obtenerMisReservas, cancelarReserva, iniciarPago } from '../services/parqueaderos'
+import {
+  obtenerParqueaderos, obtenerMisReservas, cancelarReserva, iniciarPago, abrirVentanaPago, obtenerPerfil,
+} from '../services/parqueaderos'
 
 const REFRESCO_MS = 30000 // los cupos se actualizan cada 30 segundos
 
@@ -15,8 +18,10 @@ export default function ClienteDashboard() {
 
   const [parqueaderos, setParqueaderos] = useState([])
   const [reservas, setReservas] = useState([])
+  const [puntos, setPuntos] = useState(usuario?.puntos_fidelidad ?? null)
   const [seleccionadoId, setSeleccionadoId] = useState(null)
   const [reservando, setReservando] = useState(false)
+  const [esperaPago, setEsperaPago] = useState(null) // { id, initPoint } mientras paga en la otra pestaña
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
@@ -33,6 +38,8 @@ export default function ClienteDashboard() {
     } finally {
       setCargando(false)
     }
+    // Los puntos son un extra: si falla, el resto de la pantalla sigue funcionando
+    obtenerPerfil().then((perfil) => setPuntos(perfil.puntos_fidelidad ?? null)).catch(() => {})
   }, [idUsuario])
 
   useEffect(() => {
@@ -56,11 +63,40 @@ export default function ClienteDashboard() {
     panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const reservaCreada = (reserva) => {
+  // Abre Mercado Pago en una pestaña nueva y muestra la pantalla de espera.
+  // Se llama directo desde un clic, así que la pestaña no la bloquea el navegador.
+  const pagar = async (id, ventana = abrirVentanaPago()) => {
+    setError('')
+    try {
+      const { init_point } = await iniciarPago(id, ventana)
+      setEsperaPago({ id, initPoint: init_point })
+      return true
+    } catch (err) {
+      setError(err.message)
+      return false
+    }
+  }
+
+  const reservaCreada = async (reserva, ventana) => {
     setReservando(false)
-    setAviso(
-      `Reserva creada en ${reserva.parqueadero}. Falta pagarla para confirmarla: usa el botón "Pagar" en Mis reservas.`,
-    )
+    cargar()
+    const abierto = await pagar(reserva.id, ventana)
+    if (!abierto) {
+      setAviso(`Reserva creada en ${reserva.parqueadero}. Falta pagarla: usa el botón "Pagar" en Mis reservas.`)
+    }
+  }
+
+  // Lo usa la pantalla de espera: true cuando la reserva ya figura como pagada
+  const consultarPago = useCallback(async () => {
+    if (!esperaPago) return false
+    const lista = await obtenerMisReservas(idUsuario)
+    setReservas(lista)
+    return lista.some((r) => r.id === esperaPago.id && r.pagada)
+  }, [esperaPago, idUsuario])
+
+  const cerrarEspera = (pagado) => {
+    setEsperaPago(null)
+    if (pagado) setAviso('Pago confirmado. Tu reserva quedó asegurada.')
     cargar()
   }
 
@@ -70,14 +106,6 @@ export default function ClienteDashboard() {
       await cancelarReserva(id)
       setAviso('Reserva cancelada.')
       cargar()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  const pagar = async (id) => {
-    try {
-      await iniciarPago(id)
     } catch (err) {
       setError(err.message)
     }
@@ -117,23 +145,26 @@ export default function ClienteDashboard() {
                 onSeleccionar={elegir}
               />
             </div>
-            <div ref={panelRef}>
-              {reservando && seleccionado ? (
-                <FormularioReserva
-                  parqueadero={seleccionado}
-                  usuario={usuario}
-                  onCancelar={() => setReservando(false)}
-                  onReservado={reservaCreada}
-                />
-              ) : (
-                <DetalleParqueadero parqueadero={seleccionado} onReservar={empezarReserva} />
-              )}
+            <div className="space-y-6">
+              <div ref={panelRef}>
+                {reservando && seleccionado ? (
+                  <FormularioReserva
+                    parqueadero={seleccionado}
+                    usuario={usuario}
+                    onCancelar={() => setReservando(false)}
+                    onReservado={reservaCreada}
+                  />
+                ) : (
+                  <DetalleParqueadero parqueadero={seleccionado} onReservar={empezarReserva} />
+                )}
+              </div>
+              <MisReservas reservas={reservas} limite={3} puntos={puntos} onCancelar={cancelar} onPagar={pagar} />
             </div>
           </div>
         )}
-
-        <MisReservas reservas={reservas} limite={3} onCancelar={cancelar} onPagar={pagar} />
       </main>
+
+      {esperaPago && <EsperaPago pago={esperaPago} consultar={consultarPago} onCerrar={cerrarEspera} />}
     </div>
   )
 }

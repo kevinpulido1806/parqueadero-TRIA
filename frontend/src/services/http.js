@@ -23,7 +23,7 @@ export async function llamar(ruta, opciones = {}, mensajeError = 'Ocurrió un er
     throw new Error('No se pudo conectar con el servidor. Intenta de nuevo en un momento.')
   }
   const cuerpo = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(textoError(cuerpo, mensajeError))
+    if (!res.ok) throw Object.assign(new Error(textoError(cuerpo, mensajeError)), { status: res.status })
   return cuerpo
 }
 

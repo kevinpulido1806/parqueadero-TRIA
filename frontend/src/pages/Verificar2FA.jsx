@@ -103,6 +103,15 @@ export default function Verificar2FA({ modo }) {
       <p className="text-center text-sm text-gray-500 mt-6">
         <Link to={esRegistro ? '/registro' : '/login'} className="text-blue-700 font-medium">Volver</Link>
       </p>
+            {!esRegistro && (
+        <Link
+          to="/revincular-2fa"
+          state={{ correo: state.correo }}
+          className="block w-full text-center border border-blue-700 text-blue-700 rounded-lg p-3 mt-4 hover:bg-blue-50"
+        >
+          ¿Perdiste acceso a tu Authenticator? Revincular 2FA
+        </Link>
+      )}
     </TarjetaAuth>
   )
 }
