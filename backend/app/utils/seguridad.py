@@ -59,8 +59,14 @@ def usuario_actual(authorization: str = Header(default=None)):
 
 
 def normalizar_rol(rol):
-    r = str(rol or "").strip().lower()
-    return "administrador" if r == "admin" else r
+    """Unifica los nombres de rol (igual que normalizarRol() del frontend):
+    admin -> administrador; super_admin / super-admin / super administrador -> superadmin."""
+    r = str(rol or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if r == "admin":
+        return "administrador"
+    if r in ("super_admin", "super_administrador", "superadministrador"):
+        return "superadmin"
+    return r
 
 
 def requiere_rol(*roles_permitidos):
@@ -96,7 +102,7 @@ def requiere_rol(*roles_permitidos):
             cursor.close()
             conexion.close()
 
-        if not fila or not fila[1]:
+        if not fila or fila[1] is False:
             raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
         rol = normalizar_rol(fila[0])
         if rol not in permitidos:

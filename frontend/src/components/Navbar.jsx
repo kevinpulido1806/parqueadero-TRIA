@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { obtenerSesion, cerrarSesion } from '../services/api'
+import { normalizarRol, nombreDelRol } from '../services/roles'
 
 const ENLACES = {
   cliente: [
@@ -11,7 +12,9 @@ const ENLACES = {
 export default function Navbar() {
   const navigate = useNavigate()
   const sesion = obtenerSesion()
-  const enlaces = ENLACES[sesion?.usuario.rol] || []
+  const usuario = sesion?.usuario
+  const rol = normalizarRol(usuario?.rol)
+  const enlaces = ENLACES[rol] || []
 
   const salir = () => {
     cerrarSesion()
@@ -35,7 +38,7 @@ export default function Navbar() {
         ))}
       </div>
       <div className="flex items-center gap-4">
-        <span>{sesion?.usuario.nombre} ({sesion?.usuario.rol})</span>
+        <span>{usuario?.nombre} ({nombreDelRol(rol)})</span>
         <button onClick={salir} className="bg-white text-blue-700 px-3 py-1 rounded">
           Salir
         </button>

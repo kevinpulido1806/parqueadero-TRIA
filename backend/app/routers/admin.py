@@ -113,7 +113,8 @@ def _ajustar_cupos(cursor, id_parqueadero, tipo, deseado, ahora):
             if numero in usados:
                 continue
             cursor.execute(
-                "INSERT INTO public.espacio (id_parqueadero, numero_espacio, tipo_vehiculo) VALUES (%s, %s, %s)",
+                "INSERT INTO public.espacio (id_parqueadero, numero_espacio, tipo_vehiculo, estado) "
+                "VALUES (%s, %s, %s, 'disponible')",
                 (id_parqueadero, numero, tipo),
             )
             faltan -= 1
@@ -220,8 +221,8 @@ def crear_parqueadero(datos: DatosParqueadero, admin=Depends(solo_admin)):
             INSERT INTO public.parqueaderos
             (id_usuario, nombre, direccion, sector, latitud, longitud, apertura, cierre,
             tarifa_minuto_carro, tarifa_plena_carro, tarifa_minuto_moto, tarifa_plena_moto,
-            capacidad_total)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            capacidad_total, activo)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
             RETURNING id_parqueadero
             """,
             (admin["id_usuario"], datos.nombre.strip(), datos.direccion, datos.sector,

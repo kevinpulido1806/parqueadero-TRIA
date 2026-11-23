@@ -1,7 +1,9 @@
 import os
+import traceback
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.routers import auth, parqueaderos, pagos, operador, admin, superadmin, facturas, usuarios
 
 app = FastAPI(
@@ -9,6 +11,21 @@ app = FastAPI(
     description="Backend del sistema de parqueaderos TRIA",
     version="1.0.0"
 )
+
+
+# IMPORTANTE: este middleware se registra ANTES que CORS (queda por dentro). Asi, si una ruta falla
+# con un error inesperado, la respuesta 500 igual lleva las cabeceras CORS. Sin esto el navegador
+# solo ve "error de red" y el frontend dice "No se pudo conectar con el servidor", escondiendo
+# el error real (que ahora queda escrito en el log del servidor).
+@app.middleware("http")
+async def capturar_errores(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:
+        print(f"Error no controlado en {request.method} {request.url.path}")
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": "Error interno del servidor"})
+
 
 ORIGENES_PERMITIDOS = [
     "http://localhost:5173",

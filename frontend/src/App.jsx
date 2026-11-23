@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
 import Login from './pages/Login'
 import Registro from './pages/Registro'
@@ -10,6 +10,7 @@ import PanelOperador from './pages/PanelOperador'
 import PanelAdmin from './pages/PanelAdmin'
 import PanelSuperadmin from './pages/PanelSuperadmin'
 import PagoResultado from './pages/PagoResultado'
+import ErrorBoundary from './components/ErrorBoundary'
 import { obtenerSesion } from './services/api'
 import { ROLES, normalizarRol, rutaPorRol } from './services/roles'
 
@@ -22,9 +23,12 @@ function RutaProtegida({ roles, children }) {
   return children
 }
 
-export default function App() {
+// Las rutas van dentro de un ErrorBoundary: si una pantalla falla se muestra el error
+// (no queda en blanco). La key reinicia el aviso al cambiar de pantalla.
+function Pantallas() {
+  const { pathname } = useLocation()
   return (
-    <BrowserRouter>
+    <ErrorBoundary key={pathname}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
@@ -66,6 +70,14 @@ export default function App() {
         <Route path="/gestion" element={<Navigate to="/login" replace />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
+    </ErrorBoundary>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Pantallas />
     </BrowserRouter>
   )
 }

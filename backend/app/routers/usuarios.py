@@ -31,7 +31,7 @@ def mi_perfil(usuario=Depends(usuario_actual)):
             """
             SELECT id_usuario, nombre, correo, COALESCE(puntos_fidelidad, 0)
             FROM public.usuarios
-            WHERE id_usuario = %s AND activo = TRUE
+            WHERE id_usuario = %s AND COALESCE(activo, TRUE) = TRUE
             """,
             (id_usuario,),
         )
