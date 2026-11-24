@@ -1,35 +1,35 @@
+#config.py: Configuracion de variables, valores predeterminados
 import os
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-
+#Recibir variable de entorno y devolverla en entero
 def _entero(nombre, defecto):
     try:
-        return int(os.getenv(nombre, defecto))
+        return int(os.getenv(nombre, defecto)) #Si encuentra la variable la devuelve
     except (TypeError, ValueError):
-        return defecto
+        return defecto #Si no se converte a entero devolvemos valor determinado
 
 
-# Pago previo para asegurar el cupo (COP)
+# El cargo inicial por reserva 2.000 COP
 CARGO_RESERVA = _entero("CARGO_RESERVA", 2000)
-# Minutos que la reserva retiene el cupo desde la hora de llegada
+# Minutos que se mantiene reservado el espacio
 MINUTOS_RETENCION = _entero("MINUTOS_RETENCION", 60)
-# El operador puede registrar el ingreso desde X minutos antes de la hora de llegada
+# Cuantos minutos antes de la reserva el cliente puede entrar
 MINUTOS_ANTES_INGRESO = _entero("MINUTOS_ANTES_INGRESO", 15)
-# Puntos de fidelidad que se descuentan por no llegar
+# Puntos de fidelidad restados por no llegar
 PUNTOS_NO_SHOW = _entero("PUNTOS_NO_SHOW", 20)
-# Minutos que tiene el cliente para pagar antes de que la reserva sin pagar se libere
+# Tiempo que tiene cliente para pagar la reserva si no paga el sistema libera el espacio
 MINUTOS_PAGO = _entero("MINUTOS_PAGO", 15)
-# Al liquidar la salida: descontar los $2.000 pagados al reservar (por defecto NO)
-ABONAR_RESERVA = os.getenv("ABONAR_RESERVA", "false").strip().lower() in ("1", "true", "si", "sí")
-# Un vehiculo que ya esta dentro se considera ocupando el espacio para reservas que
-# empiezan dentro de las proximas X horas
+# Si al pagar la reserva los 2.000 se restan del cobro final (NO)
+ABONAR_RESERVA = os.getenv("ABONAR_RESERVA", "false").strip().lower() in ("true")
+# Cuantos minutos un vehiculo en el parqueadero se considera ocupando futuras reservas (evitamos reservar un espacio ocupado)
 VENTANA_OCUPACION_MIN = _entero("VENTANA_OCUPACION_MIN", 240)
-# Suscripcion mensual de los administradores
-VALOR_SUSCRIPCION = _entero("VALOR_SUSCRIPCION", 100000)
+# Suscripcion mensual de los administradores y dias de suscripcion
+VALOR_SUSCRIPCION = _entero("VALOR_SUSCRIPCION", 50000)
 DIAS_SUSCRIPCION = _entero("DIAS_SUSCRIPCION", 30)
 
-# Reservas que ya se pagaron (con o sin ingreso, o que ya terminaron)
+# Estados de las reservas
 ESTADOS_PAGADAS = ("confirmada", "en_parqueadero", "finalizada", "no_llego")

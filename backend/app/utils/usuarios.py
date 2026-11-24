@@ -1,15 +1,10 @@
-import bcrypt
-import pyotp
+#Usuarios.py: permite crear perfil de administrador y operador
+import bcrypt #Cifrar contraseñas mediante hash
+import pyotp #Permitir autenticacion 2FA
 from fastapi import HTTPException
 
-
+#Funcion añadir usuarios
 def crear_usuario(cursor, nombre, correo, clave, rol, id_parqueadero=None):
-    """Crea una cuenta de personal (operador o administrador).
-
-    Queda con el autenticador SIN vincular: en su primer inicio de sesion el sistema
-    le muestra el QR de Microsoft Authenticator (flujo que ya existia en auth.py).
-    No hace commit: lo hace quien la llama.
-    """
     correo = correo.strip().lower()
     if len(clave) < 8:
         raise HTTPException(status_code=400, detail="La clave temporal debe tener minimo 8 caracteres")
@@ -17,7 +12,8 @@ def crear_usuario(cursor, nombre, correo, clave, rol, id_parqueadero=None):
     cursor.execute("SELECT 1 FROM public.usuarios WHERE lower(correo) = %s", (correo,))
     if cursor.fetchone():
         raise HTTPException(status_code=400, detail="El correo ya esta registrado")
-
+    
+    #convertir clave a hash
     clave_hash = bcrypt.hashpw(clave.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
     cursor.execute(
         """
@@ -29,4 +25,5 @@ def crear_usuario(cursor, nombre, correo, clave, rol, id_parqueadero=None):
         """,
         (nombre.strip(), correo, clave_hash, rol, pyotp.random_base32(), id_parqueadero),
     )
+    #obtener id del usuario creado
     return cursor.fetchone()[0]

@@ -67,7 +67,7 @@ def registrar_pago_aprobado(cursor, pago):
         except pg_errors.ExclusionViolation:
             cursor.execute("ROLLBACK TO SAVEPOINT reactivar")
             print(f"ATENCION: el pago {id_mp} llego tarde y el cupo de la reserva {id_reserva} ya fue ocupado. "
-                  "Hay que devolverle el dinero al cliente desde Mercado Pago")
+                "Hay que devolverle el dinero al cliente desde Mercado Pago")
 
     # La fecha de pago se manda SIEMPRE (UTC, como el resto del sistema): asi no depende de que
     # la columna tenga un valor por defecto, y los reportes/facturas la muestran bien.
