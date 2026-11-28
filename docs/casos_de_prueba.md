@@ -1,47 +1,62 @@
 # Plan de Pruebas y Criterios de Aceptación (QA) — TRIA
 > **Responsable QA:** Joseph Steven Hernandez Bernal  
+> **Rama de Ejecución:** `testing` (previo a Pull Request hacia `main`)  
 > **Entornos:** AWS Amplify (Frontend) + AWS CloudFront/EC2 (Backend) + Supabase + Mercado Pago Sandbox
 
 ---
 
-## 1. Matriz de Casos de Prueba por Caso de Uso (20 CU)
+## 1. Regla de Aprobación de Pull Requests (Criterio Go / No-Go)
 
-### Módulo 1: Autenticación, Seguridad 2FA y Gobernanza
+Steven **NO debe aprobar el Pull Request de `testing` $\rightarrow$ `main`** si falla cualquiera de estos 5 bloqueadores críticos:
+1. **Seguridad y Secretos:** Existe algún archivo `.env`, llave de Supabase, token de Mercado Pago o carpeta `venv/` / `__pycache__/` rastreada en el PR.
+2. **CAPTCHA, 2FA y RBAC:** El sistema permite registrarse o iniciar sesión sin resolver el **CAPTCHA**, deja entrar sin código TOTP de 6 dígitos o permite que un rol acceda a endpoints/vistas de otro rol.
+3. **Exactitud Tributaria (IVA 19%) y Cobros:** El sistema omite o calcula mal el **IVA (19%)**, permite confirmar reserva sin pago previo ($2.000 COP + IVA), permite placa duplicada en el mismo horario sin alertar, o liquida mal el tope (`min(minutos × tarifa_minuto, tarifa_plena) + IVA`).
+4. **Motor IA y Facturación PDF:** El endpoint de recomendación IA falla o devuelve error `500`, o la factura PDF no desglosa Subtotal/IVA/Total ni llega por correo al cliente y al dueño del parqueadero.
+5. **Caída en Producción:** Al desplegar en `testing`, algún endpoint devuelve error `500 Internal Server Error` o bloqueo `CORS` entre AWS Amplify y CloudFront.
+
+---
+
+## 2. Matriz de Casos de Prueba por Caso de Uso (24 CU)
+
+### Módulo 1: Autenticación, Seguridad (CAPTCHA + 2FA) y Gobernanza
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-01** | CU-01 | Registro público de cliente nuevo vs. correo duplicado. | Crea usuario exclusivamente con rol `cliente` y clave encriptada; rechaza duplicados. | Asigna otro rol desde registro público o guarda clave plana. | **Aprobado** |
+| **CP-01** | CU-01 | Registro público de cliente con **CAPTCHA** válido vs. inválido/vacío. | Bloquea envío si el CAPTCHA falla (`HTTP 400`); si es válido, crea usuario exclusivamente con rol `cliente` y clave encriptada. | Permite registrar cuentas sin validar CAPTCHA en backend o asigna otro rol. | *Pendiente dev* |
 | **CP-02** | CU-02 | Vinculación y revinculación de QR en Microsoft Authenticator. | El QR escanea y genera TOTP cada 30 s; si se desvincula, permite restablecer 2FA de forma segura. | El QR no sincroniza o el usuario queda bloqueado de por vida sin opción de revincular. | *En ajuste* |
-| **CP-03** | CU-03 | Login en 2 pasos (`/auth/login` + token TOTP de 6 dígitos). | Sin código devuelve `requiere_codigo: true`; con código erróneo retorna `HTTP 401`; con válido entrega JWT. | Entrega JWT sin validar 2FA o deja entrar con código expirado. | **Aprobado** |
-| **CP-04** | CU-03 / 19 | Control RBAC en Backend y Frontend (`Cliente`, `Operador`, `Admin`, `Superadmin`). | Middleware valida rol real en JWT (`HTTP 403` si cruza permisos) y `App.jsx` enruta a los 4 paneles. | Endpoints solo validan `id_usuario` sin revisar rol, o `superadmin` no existe en `App.jsx`. | *Pendiente fix* |
-| **CP-05** | CU-04 / 19 | Puntos de fidelidad y borrado definitivo de cuenta en Superadmin. | Consulta puntos de fidelidad del cliente; Superadmin elimina cuenta y todos sus registros en cascada. | Quedan datos huérfanos en BD al eliminar cuenta o falla restricción de llave foránea. | *Pendiente dev* |
+| **CP-03** | CU-03 | Login en 2 pasos con **CAPTCHA** + credenciales + token TOTP de 6 dígitos. | Valida CAPTCHA y clave (`requiere_codigo: true`); con código TOTP erróneo retorna `HTTP 401`; con válido entrega JWT. | Permite login sin CAPTCHA, entrega JWT sin validar 2FA o deja entrar con código expirado. | *En ajuste* |
+| **CP-04** | CU-03 | Control RBAC en Backend y Frontend (`Cliente`, `Operador`, `Admin`, `Superadmin`). | Middleware valida rol real en JWT (`HTTP 403` si cruza permisos) y `App.jsx` enruta a los 4 paneles. | Endpoints solo validan `id_usuario` sin revisar rol, o `superadmin` no existe en `App.jsx`. | *Pendiente fix* |
+| **CP-05** | CU-04 | Cierre de sesión seguro (`Logout`) e invalidación de token. | Elimina el JWT del almacenamiento local y redirige a `/login`; intentar volver atrás con el navegador bloquea el acceso a rutas privadas. | Permite volver a entrar a paneles privados tras cerrar sesión presionando "Atrás". | **Aprobado** |
+| **CP-06** | CU-05 | Gestión de perfil, placas de vehículos y consulta de **puntos de fidelidad**. | Actualiza datos/placas del cliente y muestra su saldo real de puntos de fidelidad desde Supabase. | Permite placas inválidas o no actualiza puntos de fidelidad. | *Pendiente dev* |
 
-### Módulo 2: Mapa Interactivo y Reservas del Cliente
+### Módulo 2: Mapa Interactivo, Inteligencia Artificial y Reservas del Cliente
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-06** | CU-05 | Carga de marcadores en mapa Leaflet / OpenStreetMap y reservas recientes. | Muestra parqueaderos activos de Supabase y tarjeta con las reservas más recientes del cliente. | Mapa en blanco, error de tiles o marcadores desfasados. | **Aprobado** |
-| **CP-07** | CU-06 | Consulta de tarifas (por minuto y tarifa plena) y cupos disponibles. | Refleja exactamente cupos libres, `tarifa_minuto` y `tarifa_plena` desde Supabase. | Muestra cupos disponibles cuando el parqueadero está lleno. | *Pendiente dev* |
-| **CP-08** | CU-07 | Reserva con **hora de llegada**, pago previo de **$2.000 COP** y placa duplicada. | Exige pago previo de $2.000 COP sin pedir hora de salida ni modalidad; si la placa ya tiene reserva activa en ese horario, backend retorna `HTTP 409` y frontend muestra alerta clara en español. | Permite reservar sin pagar $2.000 COP, pide hora de salida/modalidad o permite placa duplicada. | *Pendiente dev* |
-| **CP-09** | CU-08 | Historial de reservas y pagos con filtro por fecha y descarga PDF. | Filtra correctamente por fecha/estado y permite descargar el recibo PDF de cada transacción. | Mezcla reservas de otros usuarios o no filtra por rango de fecha. | *Pendiente dev* |
-| **CP-10** | CU-09 | Cancelación de reserva activa antes de la hora de llegada. | Cambia estado a `cancelada` y libera inmediatamente el cupo en Supabase. | Deja el cupo bloqueado tras cancelar. | *Pendiente dev* |
+| **CP-07** | CU-06 | Carga de marcadores en mapa Leaflet / OpenStreetMap y reservas recientes. | Muestra parqueaderos activos de Supabase y tarjeta con las reservas más recientes del cliente. | Mapa en blanco, error de tiles o marcadores desfasados. | **Aprobado** |
+| **CP-08** | CU-07 | Consulta de tarifas base (minuto/plena), proyección de **IVA (19%)** y cupos. | Refleja exactamente cupos libres, `tarifa_minuto`, `tarifa_plena` y el valor con IVA (19%) desde Supabase. | Muestra cupos disponibles cuando el parqueadero está lleno u omite el IVA. | *Pendiente dev* |
+| **CP-09** | CU-08 | Recomendaciones personalizadas del **Motor de IA** por hábitos del conductor. | Analiza historial de frecuencia/horarios del usuario y sugiere parqueaderos ordenados por afinidad y disponibilidad (y fallback si es usuario nuevo). | Error `500` cuando el usuario no tiene historial previo o recomienda parqueaderos sin cupos. | *Pendiente dev* |
+| **CP-10** | CU-09 | Reserva con **hora de llegada**, pago previo (**$2.000 + IVA = $2.380**) y placa duplicada. | Exige pago previo de $2.380 COP (IVA incluido) sin pedir hora de salida; si la placa ya tiene reserva activa en ese horario, backend retorna `HTTP 409` y frontend muestra alerta clara. | Permite reservar sin pagar, pide hora de salida/modalidad o permite placa duplicada. | *Pendiente dev* |
+| **CP-11** | CU-10 / 11 | Historial con filtro por fecha, descarga de factura PDF y cancelación de reserva. | Filtra por fecha, descarga recibo PDF con IVA y al cancelar cambia estado a `cancelada` liberando `+1` cupo. | Mezcla reservas de otros usuarios o deja el cupo bloqueado tras cancelar. | *Pendiente dev* |
 
-### Módulo 3: Pasarela de Pagos (Mercado Pago) y Facturación PDF
+### Módulo 3: Pasarela de Pagos (Mercado Pago), IVA y Facturación PDF
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-11** | CU-10 | Apertura de Checkout Pro en **pestaña nueva** y pago en Sandbox. | Abre Mercado Pago en `_blank` sin sacar al usuario de TRIA y permite completar pago Sandbox. | Redirige en la misma pestaña sacando al usuario o falla la creación de preferencia Sandbox. | *Pendiente fix* |
-| **CP-12** | CU-11 | Confirmación vía Webhook y actualización de estado en Supabase. | Webhook valida firma, cambia estado de reserva de `activa` a `pagada` y registra ingreso en métricas. | El pago se aprueba en MP pero la reserva sigue sin confirmarse en Supabase. | *En validación* |
-| **CP-13** | CU-11 | Pago rechazado o cancelado en Checkout Pro. | Mantiene la reserva sin confirmar y no descuenta cupo definitivo. | Marca la reserva como pagada tras cancelar el pago en Mercado Pago. | **Aprobado** |
-| **CP-14** | CU-12 | Generación de Factura PDF a nombre del titular y envío doble por email. | `correo.py` ejecuta `enviar_factura_pdf` adjuntando el PDF al **cliente** y al **admin dueño del parqueadero**. | `enviar_factura_pdf` no está conectado en `correo.py` o no llega al dueño del parqueadero. | *Pendiente fix* |
+| **CP-12** | CU-12 | Apertura de Checkout Pro en **pestaña nueva** y pago con **IVA (19%)** en Sandbox. | Abre Mercado Pago en `_blank` sin sacar al usuario de TRIA con el monto exacto (`Subtotal + IVA 19%`) y aprueba en Sandbox. | Redirige en la misma pestaña sacando al usuario o envía el monto sin IVA. | *Pendiente fix* |
+| **CP-13** | CU-13 | Confirmación vía Webhook y actualización de estado en Supabase. | Webhook valida firma, cambia estado de reserva de `activa` a `pagada` y registra subtotal e IVA en métricas. | El pago se aprueba en MP pero la reserva sigue sin confirmarse en Supabase. | *En validación* |
+| **CP-14** | CU-14 | Factura PDF a nombre del titular (desglose **IVA 19%**) y envío doble por correo. | `correo.py` ejecuta `enviar_factura_pdf` con Subtotal, IVA (19%) y Total, enviándolo al **cliente** y al **admin dueño del parqueadero**. | El PDF no discrimina el IVA del 19%, `enviar_factura_pdf` falla o no llega al dueño del parqueadero. | *Pendiente fix* |
 
 ### Módulo 4: Operación en Sitio (Rol Operador)
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-15** | CU-13 | Ingreso de vehículo con reserva vs. vehículo ocasional (sin reserva). | Registra `hora_entrada` directamente tanto para reservas pagadas como para carros ocasionales del día a día. | Solo acepta códigos de reserva o exige seleccionar modalidad manual al entrar. | *Pendiente dev* |
-| **CP-16** | CU-14 | Salida de vehículo (*Sacar carro*) y cálculo automático (`min(minutos × tarifa_minuto, tarifa_plena)`). | Si `minutos × tarifa_minuto < tarifa_plena` cobra por minuto; si lo supera, aplica automáticamente `tarifa_plena` y libera `+1` cupo. | Cobra más que la tarifa plena, exige selección manual o no libera el cupo al dar salida. | *Pendiente dev* |
-| **CP-17** | CU-15 | Marcación de inasistencia (*No llegó* / No-Show) por el operador. | Descuenta puntos de fidelidad al cliente, libera el cupo y retiene los $2.000 COP de reserva. | Reembolsa los $2.000 COP o no descuenta puntos al cliente ausente. | *Pendiente dev* |
+| **CP-15** | CU-15 | Ingreso de vehículo con reserva vs. vehículo ocasional y protección de cupo reservado. | Convierte cupo *Reservado* a *Ocupado* al ingresar cliente con cita; bloquea ingreso de carro ocasional si los únicos cupos libres están dentro de los 15 min previos a una reserva. | Permite que un carro ocasional ocupe el último cupo reservado dentro de la ventana protegida. | *Pendiente dev* |
+| **CP-16** | CU-16 | Salida de vehículo (*Sacar carro*) y cálculo automático con **IVA (19%)**. | Calcula `Subtotal = min(minutos × tarifa_minuto, tarifa_plena)`, suma `IVA = Subtotal × 0.19`, muestra Total y libera `+1` cupo. | Cobra más que la tarifa plena, omite el 19% de IVA o no libera el cupo al dar salida. | *Pendiente dev* |
+| **CP-17** | CU-17 | Marcación de inasistencia (*No llegó* / No-Show) por el operador. | Descuenta puntos de fidelidad al cliente, libera el cupo y retiene el cargo de reserva pagado. | Reembolsa el cargo de reserva o no descuenta puntos al cliente ausente. | *Pendiente dev* |
 
-### Módulo 5: Administración, IA y Gobernanza SaaS (Admin y Superadmin)
+### Módulo 5: Administración, Analítica y Gobernanza SaaS (Admin y Superadmin)
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-18** | CU-16 / 17 | Configuración de tarifas (minuto/plena), creación de operadores y PDF Admin. | Admin edita tarifas/espacios, crea operadores y descarga reporte PDF con gráficos de sus parqueaderos. | Permite tarifas negativas o el botón de exportar PDF no genera gráficos/métricas. | *Pendiente dev* |
-| **CP-19** | CU-19 | Suscripción mensual de Admin (edición de valor y desactivación por mora). | Superadmin edita cuota mensual; si el admin no paga al vencimiento, la cuenta se desactiva automáticamente. | Un administrador con suscripción vencida sigue operando sin restricción. | *Pendiente dev* |
-| **CP-20** | CU-18 / 20 | Métricas globales comparativas (Clientes vs. Admins), PDF Global e IA. | Superadmin visualiza ingresos separados (Reservas vs. Suscripciones), exporta PDF global e IA sugiere parqueaderos. | Mezcla ingresos sin discriminar fuente o falla generación del PDF global. | *Pendiente dev* |
+| **CP-18** | CU-18 / 19 | Configuración de tarifas base (minuto/plena), espacios y creación de operadores. | Admin edita tarifas/espacios y crea cuentas de operador vinculadas a su parqueadero. | Permite tarifas negativas o crea operadores sin parqueadero asignado. | *Pendiente dev* |
+| **CP-19** | CU-20 / 22 | Pago de suscripción mensual por el Admin (`base + IVA 19%`) y desactivación por mora. | Admin paga su mensualidad vía Checkout Pro (`base + IVA 19%`); Superadmin edita tarifa mensual y el sistema desactiva cuentas vencidas automáticamente. | Un administrador con suscripción vencida sigue operando sin restricción u omite el IVA. | *Pendiente dev* |
+| **CP-20** | CU-21 | Exportación de reporte PDF con gráficos y métricas (desglosando IVA) en Admin. | Descarga PDF válido con gráficos de ocupación, ingresos netos e IVA recaudado de sus parqueaderos. | El botón de exportar PDF falla o genera reporte sin gráficos ni desglose de IVA. | *Pendiente dev* |
+| **CP-21** | CU-23 | Eliminación definitiva de cuenta en cascada desde Superadmin. | Elimina el usuario y sus registros dependientes sin errores de integridad referencial. | Deja registros huérfanos o falla con error `500` por llaves foráneas en Supabase. | *Pendiente dev* |
+| **CP-22** | CU-24 | Métricas globales comparativas (**Clientes** vs. **Admins** + IVA) y PDF Global. | Superadmin visualiza ingresos discriminados por fuente e IVA, y descarga PDF global consolidado. | Mezcla ingresos sin discriminar fuente/IVA o falla generación del PDF global. | *Pendiente dev* |
+| **CP-23** | CU-09 / 17 | Control de sobreventa y ventana protegida (`-15 min` a `+20 min`) en reservas. | Descuenta el cupo 15 min antes de `hora_llegada`, lo mantiene bloqueado hasta `hora_llegada + 20 min` y lo libera solo tras confirmar ingreso, cancelación o *No-Show*. | No reserva el cupo con 15 min de anticipación, permite sobreventa en la misma franja o libera el espacio antes de vencer la tolerancia. | *Pendiente dev* |
