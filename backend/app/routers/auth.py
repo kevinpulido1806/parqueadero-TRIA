@@ -77,6 +77,39 @@ ESPERA_REENVIO = 60       # segundos entre un envio y otro
 # Ultimo periodo de 30 s usado por cada usuario (evita reutilizar un mismo codigo)
 ULTIMO_CODIGO_USADO = {}
 
+# Intentos fallidos de inicio de sesion por correo (contrasena o codigo del autenticador).
+# Sin esto, quien conozca la contrasena podia probar codigos de 6 digitos sin limite.
+INTENTOS_LOGIN = {}
+MAX_FALLOS_LOGIN = 5
+BLOQUEO_LOGIN = 600       # 10 minutos
+
+
+def _login_bloqueado(llave):
+    registro = INTENTOS_LOGIN.get(llave)
+    if not registro:
+        return False
+    if time.time() - registro["desde"] > BLOQUEO_LOGIN:
+        INTENTOS_LOGIN.pop(llave, None)
+        return False
+    return registro["fallos"] >= MAX_FALLOS_LOGIN
+
+
+def _login_fallo(llave):
+    ahora = time.time()
+    if len(INTENTOS_LOGIN) > 5000:  # limpieza para que el diccionario no crezca sin fin
+        for k in [k for k, v in INTENTOS_LOGIN.items() if ahora - v["desde"] > BLOQUEO_LOGIN]:
+            INTENTOS_LOGIN.pop(k, None)
+    registro = INTENTOS_LOGIN.get(llave)
+    if not registro or ahora - registro["desde"] > BLOQUEO_LOGIN:
+        registro = {"fallos": 0, "desde": ahora}
+        INTENTOS_LOGIN[llave] = registro
+    registro["fallos"] += 1
+
+
+def _fallar_login(llave, status, detalle):
+    _login_fallo(llave)
+    raise HTTPException(status_code=status, detail=detalle)
+
 
 def _hash_codigo(codigo):
     return hashlib.sha256(codigo.encode("utf-8")).hexdigest()
@@ -290,8 +323,8 @@ def confirmar_autenticador(datos: DatosConfirmacion):
             INSERT INTO public.usuarios
             (nombre, correo, contrasena, rol,
             puntos_fidelidad, contador_cancelaciones,
-            secreto_2fa, "2fa_activo")
-            VALUES (%s, %s, %s, %s, 0, 0, %s, TRUE)
+            secreto_2fa, "2fa_activo", activo)
+            VALUES (%s, %s, %s, %s, 0, 0, %s, TRUE, TRUE)
             RETURNING id_usuario
             """,
             (
@@ -339,6 +372,13 @@ def confirmar_autenticador(datos: DatosConfirmacion):
 @router.post("/login")
 def iniciar_sesion(datos: DatosInicioSesion):
 
+    llave_login = datos.correo.lower()
+    if _login_bloqueado(llave_login):
+        raise HTTPException(
+            status_code=429,
+            detail="Demasiados intentos fallidos. Espera 10 minutos e intenta de nuevo"
+        )
+
     conexion = obtener_conexion()
 
     if conexion is None:
@@ -366,10 +406,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
         usuario = cursor.fetchone()
 
         if not usuario:
-            raise HTTPException(
-                status_code=401,
-                detail="Correo o contraseña incorrectos"
-            )
+            _fallar_login(llave_login, 401, "Correo o contraseña incorrectos")
 
         # Comprobar contraseña
         clave_correcta = bcrypt.checkpw(
@@ -378,10 +415,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
         )
 
         if not clave_correcta:
-            raise HTTPException(
-                status_code=401,
-                detail="Correo o contraseña incorrectos"
-            )
+            _fallar_login(llave_login, 401, "Correo o contraseña incorrectos")
         if usuario[10] is False:
             raise HTTPException(
                 status_code=403,
@@ -410,10 +444,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
 
         # valid_window=0: solo vale el codigo del periodo actual (30 s)
         if not autenticador.verify(codigo, valid_window=0):
-            raise HTTPException(
-                status_code=401,
-                detail="Codigo de autenticacion incorrecto"
-            )
+            _fallar_login(llave_login, 401, "Codigo de autenticacion incorrecto")
         
         # Se crea el token antes de gastar el codigo, por si falta configurar JWT_SECRET        
         token = crear_token(usuario[0], usuario[4])
@@ -427,6 +458,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
             )
 
         ULTIMO_CODIGO_USADO[usuario[0]] = periodo
+        INTENTOS_LOGIN.pop(llave_login, None)   # inicio de sesion correcto: se borran los fallos
 
         # Cuentas antiguas: primer inicio de sesion correcto, se marca como vinculado
         if not usuario[9]:

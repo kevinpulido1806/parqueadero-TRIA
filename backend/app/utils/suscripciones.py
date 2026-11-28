@@ -1,21 +1,14 @@
-"""Mora de las suscripciones de administradores.
+#suscripciones.py: Controlar pagos y vencimientos de suscripciones, si administrador no paga su cuenta se descativa
+from datetime import datetime, timedelta #Trabajar con fehca y hora y sumar o restar tiempo
 
-No hay tarea programada: la mora se aplica al iniciar sesion, al usar el panel del
-administrador y al abrir la lista del superadmin. Si la suscripcion vencio, el admin
-queda desactivado (desactivado_por_mora) y sus parqueaderos dejan de mostrarse.
-Al registrar el pago se reactiva todo.
-"""
-from datetime import datetime, timedelta
+from app.utils.config import DIAS_SUSCRIPCION #cuantos dias dura una suscripcion
 
-from app.utils.config import DIAS_SUSCRIPCION
-
-
+#Obtener fecha y hora, borrar microsegundos
 def ahora_utc():
     return datetime.utcnow().replace(microsecond=0)
 
-
+#Busca administradores con suscripciones vencidas y los desactiva
 def aplicar_mora(cursor):
-    """Desactiva a los administradores vencidos. No hace commit."""
     cursor.execute(
         """
         UPDATE public.usuarios u
@@ -29,16 +22,17 @@ def aplicar_mora(cursor):
         """,
         (ahora_utc(),),
     )
+    #Todos los administradores que no han pagado
     ids = [f[0] for f in cursor.fetchall()]
     if ids:
+        #si hay administradores desactivados, desactivamos sus parqueaderos
         cursor.execute(
             "UPDATE public.parqueaderos SET activo = FALSE WHERE id_usuario = ANY(%s)", (ids,)
         )
     return ids
 
-
+#Reactivar el administrador si ya pago
 def registrar_pago_suscripcion(cursor, id_usuario, valor, metodo="manual", id_mp=None):
-    """Guarda el pago, corre el vencimiento un periodo y reactiva la cuenta si estaba en mora."""
     ahora = ahora_utc()
     cursor.execute(
         """
@@ -51,8 +45,11 @@ def registrar_pago_suscripcion(cursor, id_usuario, valor, metodo="manual", id_mp
         "SELECT vence FROM public.suscripciones WHERE id_usuario = %s FOR UPDATE", (id_usuario,)
     )
     fila = cursor.fetchone()
+    #Calcular proximo vencimiento
     base = max(fila[0], ahora) if fila and fila[0] else ahora
+    #Nuevo vencimiento
     nuevo_vence = base + timedelta(days=DIAS_SUSCRIPCION)
+    #Actualizar suscripcion
     cursor.execute(
         """
         INSERT INTO public.suscripciones (id_usuario, valor_mensual, fecha_pago, vence)
@@ -61,6 +58,7 @@ def registrar_pago_suscripcion(cursor, id_usuario, valor, metodo="manual", id_mp
         """,
         (id_usuario, valor, ahora, nuevo_vence),
     )
+    #Reactivar el administrador
     cursor.execute(
         """
         UPDATE public.usuarios SET activo = TRUE, desactivado_por_mora = FALSE
@@ -68,6 +66,7 @@ def registrar_pago_suscripcion(cursor, id_usuario, valor, metodo="manual", id_mp
         """,
         (id_usuario,),
     )
+    #Reactivar parqueadero
     if cursor.rowcount:
         cursor.execute(
             "UPDATE public.parqueaderos SET activo = TRUE WHERE id_usuario = %s", (id_usuario,)

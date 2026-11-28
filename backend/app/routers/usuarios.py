@@ -1,3 +1,4 @@
+#usuarios.py: Informacion de los perfiles
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +9,7 @@ from app.utils.seguridad import usuario_actual
 
 router_usuarios = APIRouter(prefix="/usuarios", tags=["Usuarios"])
 
-
+# Informacion de cada usuario.
 class Usuario(BaseModel):
     id_usuario: Optional[str] = None
     id_microsoft: Optional[str] = None
@@ -18,20 +19,21 @@ class Usuario(BaseModel):
     punto_fidelidad: int = 0
     contador_cancelaciones: int = 0
 
-
+#Datos de quien tiene la sesion abierta
 @router_usuarios.get("/me")
+#Si el usuario no esta autenticado el depends rechaza la peticion
 def mi_perfil(usuario=Depends(usuario_actual)):
-    """Datos de quien tiene la sesion abierta. El front lo usa para mostrar los puntos."""
     id_usuario = _id_usuario_valido(usuario["id_usuario"])
 
     conexion = _conectar()
     cursor = conexion.cursor()
+    #Consultar el perfil, id_usuario, nombre, correo y puntos de fidelidad
     try:
         cursor.execute(
             """
             SELECT id_usuario, nombre, correo, COALESCE(puntos_fidelidad, 0)
             FROM public.usuarios
-            WHERE id_usuario = %s AND activo = TRUE
+            WHERE id_usuario = %s AND COALESCE(activo, TRUE) = TRUE
             """,
             (id_usuario,),
         )
@@ -45,7 +47,7 @@ def mi_perfil(usuario=Depends(usuario_actual)):
 
     if not fila:
         raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
-
+    #Devolver informacion al frontend
     return {
         "id_usuario": fila[0],
         "nombre": fila[1],

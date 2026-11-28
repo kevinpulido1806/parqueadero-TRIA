@@ -1,10 +1,23 @@
-import { obtenerSesion } from './api'
+import { obtenerSesion, cerrarSesion } from './api'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-function textoError(cuerpo, mensajeError) {
+function textoError(cuerpo, mensajeError, status) {
   const d = cuerpo?.detail
-  return (Array.isArray(d) ? d.map((e) => e.msg).join('. ') : d) || mensajeError
+  const texto = Array.isArray(d) ? d.map((e) => e.msg).join('. ') : d
+  if (texto) return texto
+  // Sin mensaje del backend (ej. una página de error de CloudFront/proxy): se agrega el código
+  // para poder saber qué pasó.
+  return status ? `${mensajeError} (código ${status})` : mensajeError
+}
+
+// 401 = el token venció o no es válido: se limpia la sesión y se vuelve al login.
+// (El login no pasa por aquí, así que una clave incorrecta no dispara esto.)
+function sesionVencida(status) {
+  if (status === 401 && obtenerSesion()) {
+    cerrarSesion()
+    window.location.assign('/login')
+  }
 }
 
 // Llamada JSON con el token de la sesión
@@ -23,7 +36,10 @@ export async function llamar(ruta, opciones = {}, mensajeError = 'Ocurrió un er
     throw new Error('No se pudo conectar con el servidor. Intenta de nuevo en un momento.')
   }
   const cuerpo = await res.json().catch(() => ({}))
-    if (!res.ok) throw Object.assign(new Error(textoError(cuerpo, mensajeError)), { status: res.status })
+  if (!res.ok) {
+    sesionVencida(res.status)
+    throw Object.assign(new Error(textoError(cuerpo, mensajeError, res.status)), { status: res.status })
+  }
   return cuerpo
 }
 
@@ -41,7 +57,8 @@ export async function descargar(ruta, nombreArchivo, mensajeError = 'No se pudo 
   }
   if (!res.ok) {
     const cuerpo = await res.json().catch(() => ({}))
-    throw new Error(textoError(cuerpo, mensajeError))
+    sesionVencida(res.status)
+    throw Object.assign(new Error(textoError(cuerpo, mensajeError, res.status)), { status: res.status })
   }
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')

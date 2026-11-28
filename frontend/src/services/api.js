@@ -97,5 +97,13 @@ export const finalizarRevinculacion = ({ correo, clave, codigo }) =>
   post('/auth/revincular-2fa/finalizar', { correo, clave, codigo }, 'No se pudo revincular el autenticador')
 
 export const guardarSesion = (s) => localStorage.setItem('sesion', JSON.stringify(s))
-export const obtenerSesion = () => JSON.parse(localStorage.getItem('sesion') || 'null')
+// Si el dato guardado está dañado, se descarta en vez de romper toda la aplicación (pantalla en blanco)
+export const obtenerSesion = () => {
+  try {
+    return JSON.parse(localStorage.getItem('sesion') || 'null')
+  } catch {
+    localStorage.removeItem('sesion')
+    return null
+  }
+}
 export const cerrarSesion = () => localStorage.removeItem('sesion')

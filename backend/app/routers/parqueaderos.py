@@ -196,7 +196,7 @@ def listar_parqueaderos():
             LEFT JOIN public.espacio e ON e.id_parqueadero = p.id_parqueadero
                                     AND e.estado <> 'mantenimiento'
             LEFT JOIN ({SQL_OCUPADOS_AHORA}) o ON o.id_espacio = e.id_espacio
-            WHERE p.activo = TRUE
+            WHERE p.activo = TRUE AND p.latitud IS NOT NULL AND p.longitud IS NOT NULL
             GROUP BY p.id_parqueadero, e.tipo_vehiculo
             ORDER BY p.id_parqueadero
             """,

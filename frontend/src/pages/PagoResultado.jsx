@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import { verificarPago } from '../services/parqueaderos'
+
+const REINTENTOS = 12   // ~1 minuto: a veces Mercado Pago tarda unos segundos en reflejar el pago
+const ESPERA_MS = 5000
 
 export default function PagoResultado() {
   const [params] = useSearchParams()
@@ -12,30 +15,52 @@ export default function PagoResultado() {
   const [confirmado, setConfirmado] = useState(false)
   const [verificando, setVerificando] = useState(false)
   const [errorVerificar, setErrorVerificar] = useState('')
+  const [motivo, setMotivo] = useState('')
+  const confirmadoRef = useRef(false)
 
+  // Devuelve true si la reserva ya quedó pagada
   const verificar = useCallback(async () => {
-    if (!idReserva) return
+    if (!idReserva) return false
     setVerificando(true)
     setErrorVerificar('')
     try {
       const r = await verificarPago(idReserva, idPago)
-      setConfirmado(Boolean(r.pagada))
+      const pagada = Boolean(r.pagada)
+      confirmadoRef.current = pagada
+      setConfirmado(pagada)
+      setMotivo(pagada ? '' : r.motivo || '')
+      return pagada
     } catch (err) {
       setErrorVerificar(err.message)
+      return false
     } finally {
       setVerificando(false)
     }
   }, [idReserva, idPago])
 
+  // Al volver de Mercado Pago se verifica solo, y se reintenta unos segundos si todavía no aparece
   useEffect(() => {
-    if (estado === 'approved' || estado === 'pending' || estado === 'in_process') verificar()
-  }, [estado, verificar])
+    if (!idReserva || !['approved', 'pending', 'in_process'].includes(estado)) return undefined
+    let activo = true
+    let temporizador
+    let intentos = 0
+    const ciclo = async () => {
+      const pagada = await verificar()
+      if (!activo || pagada || confirmadoRef.current) return
+      intentos += 1
+      if (intentos < REINTENTOS) temporizador = setTimeout(ciclo, ESPERA_MS)
+    }
+    ciclo()
+    return () => { activo = false; clearTimeout(temporizador) }
+  }, [estado, idReserva, verificar])
 
   let titulo = 'No pudimos confirmar tu pago'
   let detalle = 'Puedes intentarlo de nuevo desde "Mis reservas".'
   let color = 'text-red-700'
 
-  if (confirmado) {
+  if (!idReserva) {
+    detalle = 'No recibimos el código de tu reserva desde Mercado Pago. Revisa "Mis reservas": si el pago se hizo, aparecerá confirmado.'
+  } else if (confirmado) {
     titulo = '¡Pago confirmado!'
     detalle = 'Tu reserva quedó asegurada. Ya puedes descargar tu factura en "Mis reservas".'
     color = 'text-green-700'
@@ -58,6 +83,9 @@ export default function PagoResultado() {
         <div className="bg-white p-8 rounded-xl shadow text-center space-y-4">
           <h1 className={`text-2xl font-bold ${color}`}>{titulo}</h1>
           <p className="text-gray-600">{detalle}</p>
+          {motivo && !confirmado && (
+            <p className="text-amber-800 text-sm bg-amber-50 p-3 rounded-lg">{motivo}</p>
+          )}
           {errorVerificar && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{errorVerificar}</p>}
           {!confirmado && idReserva && estado !== 'failure' && estado !== 'rejected' && (
             <button
@@ -72,7 +100,7 @@ export default function PagoResultado() {
             to={confirmado ? '/app/historial' : '/app/mapa'}
             className="inline-block bg-blue-700 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-800"
           >
-            {confirmado ? 'Ver mis reservas y factura' : 'Ir a mis reservas'}
+            {confirmado ? 'Ver mis reservas y factura' : 'Volver al mapa y a mis reservas'}
           </Link>
         </div>
       </main>

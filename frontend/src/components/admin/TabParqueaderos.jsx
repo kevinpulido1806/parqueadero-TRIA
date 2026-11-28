@@ -5,7 +5,7 @@ import { crearParqueadero, actualizarParqueadero } from '../../services/admin'
 
 const VACIO = {
   nombre: '', direccion: '', sector: '', latitud: '4.6486', longitud: '-74.0628',
-   apertura: '06:00', cierre: '22:00',
+  apertura: '06:00', cierre: '22:00',
   minuto_carro: '100', plena_carro: '12000', minuto_moto: '50', plena_moto: '6000',
   cupos_carro: '20', cupos_moto: '10',
 }
@@ -16,7 +16,7 @@ const desdeParqueadero = (p) => ({
   apertura: p.apertura, cierre: p.cierre,
   minuto_carro: String(p.tarifas?.carro?.minuto ?? ''), plena_carro: String(p.tarifas?.carro?.plena ?? ''),
   minuto_moto: String(p.tarifas?.moto?.minuto ?? ''), plena_moto: String(p.tarifas?.moto?.plena ?? ''),
-  cupos_carro: String(p.cupos.carro.total), cupos_moto: String(p.cupos.moto.total),
+  cupos_carro: String(p.cupos?.carro?.total ?? 0), cupos_moto: String(p.cupos?.moto?.total ?? 0),
 })
 
 function Campo({ etiqueta, children }) {
@@ -54,7 +54,7 @@ function Formulario({ inicial, textoBoton, onGuardar }) {
       return setError('La latitud y la longitud deben ser números (ej. 4.6486 y -74.0628)')
     }
     if (datos.cierre <= datos.apertura) return setError('El cierre debe ser posterior a la apertura')
-          for (const tipo of ['carro', 'moto']) {
+    for (const tipo of ['carro', 'moto']) {
       const { minuto, plena } = datos.tarifas[tipo]
       if (!(minuto > 0) || !(plena > 0)) return setError(`Escribe la tarifa por minuto y la tarifa plena de ${tipo}`)
       if (plena < minuto) return setError(`En ${tipo}, la tarifa plena no puede ser menor que la tarifa por minuto`)
@@ -169,7 +169,7 @@ export default function TabParqueaderos({ parqueaderos, onCambio }) {
         <>
           <div className="grid gap-4 sm:grid-cols-2">
             {['carro', 'moto'].map((tipo) => {
-              const c = seleccionado.cupos[tipo]
+              const c = seleccionado.cupos?.[tipo] ?? { total: 0, ocupados: 0 }
               return (
                 <div key={tipo} className="bg-white p-5 rounded-xl shadow">
                   <p className="text-sm text-gray-500">{tipo === 'carro' ? '🚗 Carros' : '🏍️ Motos'} ocupados ahora</p>
@@ -181,7 +181,8 @@ export default function TabParqueaderos({ parqueaderos, onCambio }) {
           <section className="bg-white p-6 rounded-xl shadow">
             <h2 className="text-xl font-bold mb-4">Configurar {seleccionado.nombre}</h2>
             <Formulario
-           key={seleccionado.id + JSON.stringify(seleccionado.cupos) + JSON.stringify(seleccionado.tarifas)}
+              key={`${seleccionado.id}-${JSON.stringify(seleccionado.cupos)}-${JSON.stringify(seleccionado.tarifas)}`}
+              inicial={desdeParqueadero(seleccionado)}
               textoBoton="Guardar cambios"
               onGuardar={guardar}
             />
