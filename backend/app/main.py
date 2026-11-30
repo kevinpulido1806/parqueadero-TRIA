@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse #Respuestas http
 from app.routers import (
     auth, parqueaderos, pagos, operador, admin, superadmin, facturas, usuarios, recomendaciones,
 )
+from app.utils import esquema
 from app.utils.migraciones import aplicar_migraciones
 
 #Creacion del fastAPI aplicacion principal
@@ -69,7 +70,11 @@ def inicio():
 #Comprobar servidor responde
 @app.get("/estado")
 def estado():
+    # "base_de_datos" muestra si la migracion quedo aplicada en la base a la que apunta este servidor
+    # (todo debe estar en true antes de pasar a testing/main)
     return {
         "backend": "Activo",
-        "proyecto": "TRIA"
+        "proyecto": "TRIA",
+        "base_de_datos": dict(esquema.COLUMNAS),
+        "migracion_completa": all(esquema.COLUMNAS.values()),
     }

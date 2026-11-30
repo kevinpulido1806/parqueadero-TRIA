@@ -170,7 +170,8 @@ def requiere_rol(*roles_permitidos, permitir_mora=False):
                         detail="Tu suscripcion esta vencida. Paga la mensualidad para reactivar tu cuenta",
                     )
             else:
-                raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
+                # 401 (no 403): la sesion ya no es valida, el frontend la cierra y manda al login
+                raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
 
         return {"id_usuario": id_usuario, "rol": rol, "id_parqueadero": fila[2], "en_mora": en_mora and not activo}
 

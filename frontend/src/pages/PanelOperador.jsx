@@ -419,8 +419,10 @@ function TabDentro() {
                 <span>Total cobrado</span><b className="text-blue-700">{formatoCOP(recibo.total)}</b>
               </div>
             </div>
-            {recibo.recibo_enviado_a_cliente && (
-              <p className="text-xs text-gray-500">El recibo también se envió al correo del cliente.</p>
+            {recibo.recibo_correo_en_envio && (
+              <p className="text-xs text-gray-500">
+                El recibo se está enviando al correo del cliente. Si no le llega, descárgalo aquí y entrégaselo.
+              </p>
             )}
             <button onClick={bajarRecibo} disabled={descargando}
               className="w-full bg-blue-700 text-white p-3 rounded-lg font-medium hover:bg-blue-800 disabled:opacity-50">

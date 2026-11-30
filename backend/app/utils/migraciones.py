@@ -40,6 +40,8 @@ def aplicar_migraciones():
     # Siempre se revisa que quedo en la base: si faltan columnas el backend se adapta y no falla
     try:
         esquema.revisar(cursor)
+        if not esquema.COLUMNAS["token_version"]:
+            print("ATENCION: sin usuarios.token_version el logout NO revoca tokens (POST /auth/logout responde 500)")
     except Exception as error:
         conexion.rollback()
         print("Migraciones: no se pudo revisar el esquema:", repr(error))

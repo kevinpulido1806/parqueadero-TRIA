@@ -11,7 +11,9 @@ function textoError(cuerpo, mensajeError, status) {
   return status ? `${mensajeError} (código ${status})` : mensajeError
 }
 
-// 401 = el token venció o no es válido: se limpia la sesión y se vuelve al login.
+// 401 = el token venció, se cerró sesión (logout) o la cuenta se desactivó: se limpia la sesión y se
+// vuelve al login. Un 403 NO cierra la sesión: significa "no tienes permiso para esto" (ej. un rol
+// distinto o un admin en mora que solo puede pagar), y la pantalla muestra el mensaje.
 // (El login no pasa por aquí, así que una clave incorrecta no dispara esto.)
 function sesionVencida(status) {
   if (status === 401 && obtenerSesion()) {
@@ -71,18 +73,23 @@ export async function descargar(ruta, nombreArchivo, mensajeError = 'No se pudo 
 }
 
 // CU-04: cierra la sesión también en el servidor (invalida el JWT) y luego limpia el navegador.
-// Si el servidor no responde, igual se borra la sesión local para no dejar al usuario adentro.
+// La sesión local se borra SIEMPRE (quien pulsa "Salir" debe quedar afuera), pero se devuelve si el
+// servidor confirmó la revocación, para avisarle al usuario cuando no fue así.
+// Devuelve true = token revocado (o ya no era válido: 401), false = el servidor no lo confirmó.
 export async function cerrarSesionCompleta() {
   const token = obtenerSesion()?.token
+  let revocada = !token
   if (token) {
     try {
-      await fetch(`${API_URL}/auth/logout`, {
+      const res = await fetch(`${API_URL}/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       })
+      revocada = res.ok || res.status === 401
     } catch {
-      /* sin conexión: se cierra igual en el navegador */
+      revocada = false // sin conexión con el servidor
     }
   }
   cerrarSesion()
+  return revocada
 }

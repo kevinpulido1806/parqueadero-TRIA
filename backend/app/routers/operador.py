@@ -599,7 +599,8 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
         "iva": iva,
         "total": total,
         "minutos": minutos,
-        "recibo_enviado_a_cliente": bool(id_usuario),
+        # El correo sale en segundo plano: esto indica que se intentara enviar, no que ya llego
+        "recibo_correo_en_envio": bool(id_usuario),
     }
 
 
