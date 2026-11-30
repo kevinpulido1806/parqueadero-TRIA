@@ -2,7 +2,6 @@
 from datetime import datetime, timedelta, timezone #Trabajar con fehca y hora y sumar o restar tiempo
 
 from app.utils.config import DIAS_SUSCRIPCION, desglose_iva #cuantos dias dura una suscripcion
-from app.utils.esquema import COLUMNAS
 
 #Obtener fecha y hora UTC (sin zona, como se guarda en la base), borrar microsegundos
 def ahora_utc():
@@ -49,24 +48,14 @@ def ya_registrado(cursor, id_mp):
 def registrar_pago_suscripcion(cursor, id_usuario, subtotal, metodo="manual", id_mp=None):
     base, iva, total = desglose_iva(subtotal)
     ahora = ahora_utc()
-    if COLUMNAS["suscripcion_iva"]:
-        cursor.execute(
-            """
-            INSERT INTO public.pagos_suscripcion
-            (id_usuario, valor, subtotal, iva, metodo_pago, id_mp, fecha_pago)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """,
-            (id_usuario, total, base, iva, metodo, id_mp, ahora),
-        )
-    else:
-        # La base aun no tiene subtotal/iva (falta correr docs/migracion_iva_ia.sql)
-        cursor.execute(
-            """
-            INSERT INTO public.pagos_suscripcion (id_usuario, valor, metodo_pago, id_mp, fecha_pago)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (id_usuario, total, metodo, id_mp, ahora),
-        )
+    cursor.execute(
+        """
+        INSERT INTO public.pagos_suscripcion
+        (id_usuario, valor, subtotal, iva, metodo_pago, id_mp, fecha_pago)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (id_usuario, total, base, iva, metodo, id_mp, ahora),
+    )
     cursor.execute(
         "SELECT vence FROM public.suscripciones WHERE id_usuario = %s FOR UPDATE", (id_usuario,)
     )

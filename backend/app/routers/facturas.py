@@ -6,7 +6,6 @@ from fpdf import FPDF
 from app.routers.parqueaderos import _a_local, _conectar
 from app.utils.config import IVA_PORCENTAJE, subtotal_desde_total
 from app.utils.tarifas import COLUMNAS_TARIFA, minutos_cobrados, tarifa_de
-from app.utils.esquema import COLUMNAS
 from app.utils.seguridad import solo_cliente
 
 router_facturas = APIRouter(prefix="/reservas", tags=["Facturas"])
@@ -32,8 +31,8 @@ SQL_FACTURA = """
         p.nombre, p.direccion,
         u.nombre, u.correo,
         es.fecha_hora_entrada, es.fecha_hora_salida, r.monto_liquidado,
-        adm.correo, adm.nombre
-        {columnas_iva}
+        adm.correo, adm.nombre,
+        pg.subtotal, pg.iva
     FROM public.pagos pg
     JOIN public.reservas r ON r.id_reserva = pg.id_reserva
     JOIN public.espacio e ON e.id_espacio = r.id_espacio
@@ -49,8 +48,7 @@ SQL_FACTURA = """
 
 def buscar_factura(cursor, id_reserva):
     """Datos de la factura de una reserva pagada (o None si no tiene pago aprobado)."""
-    columnas = ", pg.subtotal, pg.iva" if COLUMNAS["pagos_iva"] else ""
-    cursor.execute(SQL_FACTURA.replace("{columnas_iva}", columnas), (id_reserva,))
+    cursor.execute(SQL_FACTURA, (id_reserva,))
     return cursor.fetchone()
 
 
@@ -183,7 +181,7 @@ SQL_RECIBO_SALIDA = f"""
     SELECT es.id_registro, es.placa, es.fecha_hora_entrada, es.fecha_hora_salida, es.monto_cobrado,
         e.tipo_vehiculo, e.numero_espacio, p.nombre, p.direccion, p.id_parqueadero,
         u.nombre, u.correo, es.id_reserva,
-        {{columnas_iva}},
+        pg.subtotal, pg.iva,
         {COLUMNAS_TARIFA}
     FROM public.entradas_salidas es
     JOIN public.espacio e ON e.id_espacio = es.id_espacio
@@ -200,8 +198,7 @@ SQL_RECIBO_SALIDA = f"""
 
 def buscar_recibo_salida(cursor, id_registro):
     """Datos del recibo de un vehiculo que ya salio (o None si no existe)."""
-    columnas = "pg.subtotal, pg.iva" if COLUMNAS["pagos_iva"] else "NULL, NULL"
-    cursor.execute(SQL_RECIBO_SALIDA.replace("{columnas_iva}", columnas), (id_registro,))
+    cursor.execute(SQL_RECIBO_SALIDA, (id_registro,))
     f = cursor.fetchone()
     if not f:
         return None

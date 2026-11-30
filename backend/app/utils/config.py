@@ -80,15 +80,7 @@ ESTADOS_TERMINADAS_SIN_PAGO = ("cancelada", ESTADO_VENCIDA)
 # ---------------------------------------------------------------- IVA en reportes
 # Pagos viejos (antes de guardar subtotal/iva): la reserva ya traia IVA incluido; los cobros de
 # salida y las suscripciones manuales no lo traian. Con esto los reportes no se rompen.
-# Si la base todavia no tiene las columnas subtotal/iva, el IVA se calcula desde el total.
 def sql_iva(alias="pg"):
-    from app.utils.esquema import COLUMNAS
-    calculado = (
-        f"CASE WHEN COALESCE({alias}.origen, 'reserva') IN ('reserva', 'salida') "
-        f"THEN {alias}.valor - ROUND({alias}.valor / (1 + {IVA_PORCENTAJE} / 100.0)) ELSE 0 END"
-    )
-    if not COLUMNAS["pagos_iva"]:
-        return f"({calculado})"
     return (
         f"COALESCE({alias}.iva, CASE WHEN COALESCE({alias}.origen, 'reserva') = 'reserva' "
         f"THEN {alias}.valor - ROUND({alias}.valor / (1 + {IVA_PORCENTAJE} / 100.0)) ELSE 0 END)"
@@ -96,7 +88,4 @@ def sql_iva(alias="pg"):
 
 
 def sql_iva_suscripcion(alias="ps"):
-    from app.utils.esquema import COLUMNAS
-    if not COLUMNAS["suscripcion_iva"]:
-        return "0"
     return f"COALESCE({alias}.iva, 0)"

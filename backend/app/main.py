@@ -8,8 +8,6 @@ from fastapi.responses import JSONResponse #Respuestas http
 from app.routers import (
     auth, parqueaderos, pagos, operador, admin, superadmin, facturas, usuarios, recomendaciones,
 )
-from app.utils import esquema
-from app.utils.migraciones import aplicar_migraciones
 
 #Creacion del fastAPI aplicacion principal
 app = FastAPI(
@@ -17,11 +15,6 @@ app = FastAPI(
     description="Backend del sistema de parqueaderos TRIA",
     version="1.0.0"
 )
-
-#Al arrancar se aplican las columnas nuevas (subtotal/iva). Si falla, el backend igual arranca.
-@app.on_event("startup")
-def al_arrancar():
-    aplicar_migraciones()
 
 #Manejo errores http, CORSMiddleware:seguridad backend para controlar que webs o aplicaciones se comunican con la api
 @app.middleware("http")
@@ -70,11 +63,7 @@ def inicio():
 #Comprobar servidor responde
 @app.get("/estado")
 def estado():
-    # "base_de_datos" muestra si la migracion quedo aplicada en la base a la que apunta este servidor
-    # (todo debe estar en true antes de pasar a testing/main)
     return {
         "backend": "Activo",
         "proyecto": "TRIA",
-        "base_de_datos": dict(esquema.COLUMNAS),
-        "migracion_completa": all(esquema.COLUMNAS.values()),
     }

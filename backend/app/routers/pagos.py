@@ -14,7 +14,6 @@ from psycopg2 import errors as pg_errors
 from app.database import obtener_conexion
 from app.routers.facturas import buscar_factura, construir_pdf, desglose_de_fila
 from app.routers.parqueaderos import ZONA, expirar_sin_pago
-from app.utils import esquema
 from app.utils.config import (
     ESTADOS_TERMINADAS_SIN_PAGO, IVA_PORCENTAJE, MINUTOS_PAGO, subtotal_desde_total,
 )
@@ -134,36 +133,20 @@ def registrar_pago_aprobado(cursor, pago):
     # Se guarda el desglose: subtotal ($2.000) + IVA 19% ($380) = valor ($2.380)
     subtotal, iva, total = subtotal_desde_total(monto)
     metodo = pago.get("payment_method_id") or "mercadopago"
-    if esquema.COLUMNAS["pagos_iva"]:
-        cursor.execute(
-            """
-            INSERT INTO public.pagos
-            (id_usuario, id_reserva, valor, subtotal, iva, metodo_pago, estado_pago, id_mp, origen,
-            id_parqueadero, fecha_pago)
-            SELECT r.id_usuario, r.id_reserva, %s, %s, %s, %s, 'aprobado', %s, 'reserva', e.id_parqueadero, %s
-            FROM public.reservas r
-            JOIN public.espacio e ON e.id_espacio = r.id_espacio
-            WHERE r.id_reserva = %s
-            AND NOT EXISTS (SELECT 1 FROM public.pagos WHERE id_mp = %s)
-            RETURNING id_pago
-            """,
-            (total, subtotal, iva, metodo, id_mp, ahora_utc(), id_reserva, id_mp),
-        )
-    else:
-        # La base aun no tiene subtotal/iva (falta correr docs/migracion_iva_ia.sql)
-        cursor.execute(
-            """
-            INSERT INTO public.pagos
-            (id_usuario, id_reserva, valor, metodo_pago, estado_pago, id_mp, origen, id_parqueadero, fecha_pago)
-            SELECT r.id_usuario, r.id_reserva, %s, %s, 'aprobado', %s, 'reserva', e.id_parqueadero, %s
-            FROM public.reservas r
-            JOIN public.espacio e ON e.id_espacio = r.id_espacio
-            WHERE r.id_reserva = %s
-            AND NOT EXISTS (SELECT 1 FROM public.pagos WHERE id_mp = %s)
-            RETURNING id_pago
-            """,
-            (total, metodo, id_mp, ahora_utc(), id_reserva, id_mp),
-        )
+    cursor.execute(
+        """
+        INSERT INTO public.pagos
+        (id_usuario, id_reserva, valor, subtotal, iva, metodo_pago, estado_pago, id_mp, origen,
+        id_parqueadero, fecha_pago)
+        SELECT r.id_usuario, r.id_reserva, %s, %s, %s, %s, 'aprobado', %s, 'reserva', e.id_parqueadero, %s
+        FROM public.reservas r
+        JOIN public.espacio e ON e.id_espacio = r.id_espacio
+        WHERE r.id_reserva = %s
+        AND NOT EXISTS (SELECT 1 FROM public.pagos WHERE id_mp = %s)
+        RETURNING id_pago
+        """,
+        (total, subtotal, iva, metodo, id_mp, ahora_utc(), id_reserva, id_mp),
+    )
     # Solo hay fila nueva la primera vez que se registra el pago: asi el correo se manda una sola vez
     return True, None, bool(cursor.fetchone())
 
