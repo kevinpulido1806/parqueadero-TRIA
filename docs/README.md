@@ -69,10 +69,10 @@ parqueadero-TRIA/
 
 - **Estado del Arte (95%):** Diagnóstico frente a parqueaderos tradicionales y apps cerradas (Apparka/Parking), definiendo una plataforma web abierta sin hardware propietario y con recomendación inteligente basada en hábitos de usuario.
 - **Diseño (95%):** Arquitectura desacoplada SPA + API REST, modelo relacional en Supabase y topología productiva 24/7 en AWS (Amplify + CloudFront + EC2).
-- **Implementación (75%):**
+- **Implementación (95%):**
   - *Operativo en producción (Flujo Cliente):* Registro, login con **Microsoft Authenticator (2FA)**, mapa interactivo con **Leaflet/OpenStreetMap**, creación de reservas, integración con **Mercado Pago (Checkout Pro)** y envío de notificaciones por correo.
   - *En cierre para entrega final (Rama `dev`):* Validación **CAPTCHA**, cálculo discriminado de **IVA (19%)**, cobro previo de **$2.000 COP + IVA** en reservas, liquidación automática por tope en salida, paneles de *Operador*, *Administrador* y *Superadmin*, reportes PDF con gráficos y motor de recomendación **IA**.
-- **Pruebas QA (70%):** Validación funcional, seguridad 2FA/RBAC y pruebas automatizadas en Postman sobre rama `testing` (ver detalles en `docs/casos_de_prueba.md`).
+- **Pruebas QA (85%):** Validación funcional, seguridad 2FA/RBAC y pruebas automatizadas en Postman sobre rama `testing` (ver detalles en `docs/casos_de_prueba.md`).
 
 ---
 
