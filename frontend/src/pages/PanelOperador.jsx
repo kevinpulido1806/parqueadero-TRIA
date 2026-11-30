@@ -6,7 +6,7 @@ import ModalConfirmar from '../components/Modal'
 import { campo, boton } from '../components/estilos'
 import {
   buscarReservas, registrarIngreso, marcarNoLlego, registrarIngresoOcasional,
-  obtenerVehiculosDentro, obtenerLiquidacion, registrarSalida,
+  obtenerVehiculosDentro, obtenerLiquidacion, registrarSalida, descargarReciboSalida,
 } from '../services/operador'
 import {
   formatoCOP, formatoFecha, hoyISO, normalizarPlaca, tipoPorPlaca, liquidar, formatoTiempo, TOTAL_RESERVA,
@@ -244,6 +244,8 @@ function TabDentro() {
   const [calculando, setCalculando] = useState(null)
   const [salida, setSalida] = useState(null) // { vehiculo, liquidacion }
   const [confirmando, setConfirmando] = useState(false)
+  const [recibo, setRecibo] = useState(null) // respuesta de la salida ya cobrada (CU-16)
+  const [descargando, setDescargando] = useState(false)
 
   const cargar = useCallback(async () => {
     try {
@@ -291,6 +293,7 @@ function TabDentro() {
     try {
       const r = await registrarSalida(salida.vehiculo.id)
       setAviso(r.mensaje || `Salida registrada: ${salida.vehiculo.placa}`)
+      setRecibo({ ...r, id_registro: r.id_registro ?? salida.vehiculo.id, placa: r.placa ?? salida.vehiculo.placa })
       setSalida(null)
       await cargar()
     } catch (err) {
@@ -298,6 +301,18 @@ function TabDentro() {
       setSalida(null)
     } finally {
       setConfirmando(false)
+    }
+  }
+
+  const bajarRecibo = async () => {
+    setDescargando(true)
+    setError('')
+    try {
+      await descargarReciboSalida(recibo.id_registro, recibo.placa)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setDescargando(false)
     }
   }
 
@@ -388,6 +403,34 @@ function TabDentro() {
           <p className="text-center text-3xl font-bold text-blue-700">{formatoCOP(liq.total)}</p>
           <p className="text-center">Cobra este valor al cliente antes de dejarlo salir.</p>
         </ModalConfirmar>
+      )}
+
+      {recibo && (
+        <div className="fixed inset-0 z-[2000] bg-black/50 flex items-center justify-center p-4" role="dialog"
+          aria-modal="true" aria-label="Salida registrada">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-3xl" aria-hidden="true">✓</div>
+            <h2 className="text-xl font-bold text-gray-900">Salida registrada: {recibo.placa}</h2>
+            <div className="bg-gray-50 rounded-lg p-4 space-y-1 text-sm text-gray-600 text-left">
+              <div className="flex justify-between"><span>Tiempo cobrado</span><b>{formatoTiempo(recibo.minutos)}</b></div>
+              <div className="flex justify-between"><span>Subtotal</span><b>{formatoCOP(recibo.subtotal)}</b></div>
+              <div className="flex justify-between"><span>IVA ({IVA_PORCENTAJE}%)</span><b>{formatoCOP(recibo.iva)}</b></div>
+              <div className="flex justify-between border-t border-gray-200 pt-1 text-base">
+                <span>Total cobrado</span><b className="text-blue-700">{formatoCOP(recibo.total)}</b>
+              </div>
+            </div>
+            {recibo.recibo_enviado_a_cliente && (
+              <p className="text-xs text-gray-500">El recibo también se envió al correo del cliente.</p>
+            )}
+            <button onClick={bajarRecibo} disabled={descargando}
+              className="w-full bg-blue-700 text-white p-3 rounded-lg font-medium hover:bg-blue-800 disabled:opacity-50">
+              {descargando ? 'Descargando...' : '📄 Descargar recibo PDF'}
+            </button>
+            <button onClick={() => setRecibo(null)} className="w-full text-gray-600 hover:underline text-sm">
+              Cerrar
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { obtenerSesion, cerrarSesion } from '../services/api'
+import { obtenerSesion } from '../services/api'
+import { cerrarSesionCompleta } from '../services/http'
 import { normalizarRol, nombreDelRol } from '../services/roles'
 
 const ENLACES = {
@@ -17,9 +19,12 @@ export default function Navbar() {
   const rol = normalizarRol(usuario?.rol)
   const enlaces = ENLACES[rol] || []
 
-  // CU-04: se borra el JWT y se reemplaza la ruta para que "Atrás" no vuelva al panel
-  const salir = () => {
-    cerrarSesion()
+  // CU-04: primero se invalida el JWT en el servidor (POST /auth/logout), luego se borra del navegador
+  // y se reemplaza la ruta para que "Atrás" no vuelva al panel
+  const [saliendo, setSaliendo] = useState(false)
+  const salir = async () => {
+    setSaliendo(true)
+    await cerrarSesionCompleta()
     navigate('/login', { replace: true })
   }
 
@@ -41,8 +46,8 @@ export default function Navbar() {
       </div>
       <div className="flex items-center gap-4">
         <span>{usuario?.nombre} ({nombreDelRol(rol)})</span>
-        <button onClick={salir} className="bg-white text-blue-700 px-3 py-1 rounded">
-          Salir
+        <button onClick={salir} disabled={saliendo} className="bg-white text-blue-700 px-3 py-1 rounded disabled:opacity-60">
+          {saliendo ? 'Saliendo...' : 'Salir'}
         </button>
       </div>
     </nav>

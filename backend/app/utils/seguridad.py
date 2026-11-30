@@ -6,6 +6,7 @@ import jwt #Crear y verificar tokens JWT
 from fastapi import Depends, Header, HTTPException
 
 from app.database import obtener_conexion
+from app.utils import esquema
 from app.utils.suscripciones import aplicar_mora
 
 VIGENCIA_TOKEN = 12 * 3600  #Token duracion 12 horas
@@ -21,14 +22,30 @@ def _secreto():
         )
     return secreto
 
+# Logout real (CU-04): cada usuario tiene un token_version en la base. El JWT lleva esa version ("tv").
+# Al cerrar sesion se incrementa, asi que los tokens emitidos antes dejan de servir aunque no hayan vencido.
+def version_token(cursor, id_usuario):
+    if not esquema.COLUMNAS["token_version"]:
+        return 0
+    cursor.execute(
+        "SELECT COALESCE(token_version, 0) FROM public.usuarios WHERE id_usuario = %s", (id_usuario,)
+    )
+    fila = cursor.fetchone()
+    return int(fila[0]) if fila else 0
+
+
+SESION_CERRADA = "Tu sesion se cerro, inicia sesion de nuevo"
+
+
 #Crea token para un usuario que acaba de iniciar sesion
-def crear_token(id_usuario, rol):
+def crear_token(id_usuario, rol, version=0):
     ahora = int(time.time())
     #Creamos el token segun informacion de usuario
     return jwt.encode(
         {
             "sub": str(id_usuario),
             "rol": normalizar_rol(rol),
+            "tv": int(version or 0),
             "iat": ahora,
             "exp": ahora + VIGENCIA_TOKEN,
         },
@@ -37,8 +54,8 @@ def crear_token(id_usuario, rol):
         algorithm="HS256",
     )
 
-#Identificar el usuario que hace la peticion con su token
-def usuario_actual(authorization: str = Header(default=None)):
+#Lee y verifica la firma del token (sin ir a la base)
+def _token(authorization: str = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Debes iniciar sesion")
 
@@ -59,7 +76,28 @@ def usuario_actual(authorization: str = Header(default=None)):
         )
 
     #Informacion extraida del token
-    return {"id_usuario": datos["sub"], "rol": datos.get("rol")}
+    return {"id_usuario": datos["sub"], "rol": datos.get("rol"), "tv": int(datos.get("tv") or 0)}
+
+
+#Identificar el usuario que hace la peticion con su token (y que no haya cerrado sesion)
+def usuario_actual(datos=Depends(_token)):
+    try:
+        id_usuario = int(datos["id_usuario"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Sesion no valida, inicia sesion de nuevo")
+    if esquema.COLUMNAS["token_version"]:
+        conexion = obtener_conexion()
+        if conexion is None:
+            raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
+        cursor = conexion.cursor()
+        try:
+            version = version_token(cursor, id_usuario)
+        finally:
+            cursor.close()
+            conexion.close()
+        if datos["tv"] != version:
+            raise HTTPException(status_code=401, detail=SESION_CERRADA)
+    return datos
 
 #Unificamos los nombres de los roles
 def normalizar_rol(rol):
@@ -72,13 +110,14 @@ def normalizar_rol(rol):
 
 
 def _leer_usuario(id_usuario):
-    """(rol, activo, id_parqueadero, desactivado_por_mora) leidos de la BASE, no del token."""
+    """(rol, activo, id_parqueadero, desactivado_por_mora, token_version) leidos de la BASE, no del token."""
     conexion = obtener_conexion()
     if conexion is None:
         raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
     cursor = conexion.cursor()
-    consulta = """
-        SELECT rol, activo, id_parqueadero, COALESCE(desactivado_por_mora, FALSE)
+    version = "COALESCE(token_version, 0)" if esquema.COLUMNAS["token_version"] else "0"
+    consulta = f"""
+        SELECT rol, activo, id_parqueadero, COALESCE(desactivado_por_mora, FALSE), {version}
         FROM public.usuarios WHERE id_usuario = %s
     """
     try:
@@ -101,8 +140,8 @@ def _leer_usuario(id_usuario):
 def requiere_rol(*roles_permitidos, permitir_mora=False):
     permitidos = {normalizar_rol(r) for r in roles_permitidos}
 
-    #Primero se verifica el token y luego los permisos
-    def dependencia(usuario=Depends(usuario_actual)):
+    #Primero se verifica el token y luego los permisos (una sola consulta a la base)
+    def dependencia(usuario=Depends(_token)):
         try:
             id_usuario = int(usuario["id_usuario"])
         except (TypeError, ValueError):
@@ -111,6 +150,10 @@ def requiere_rol(*roles_permitidos, permitir_mora=False):
         fila = _leer_usuario(id_usuario)
         if not fila:
             raise HTTPException(status_code=401, detail="Sesion no valida, inicia sesion de nuevo")
+
+        # Cerro sesion (logout) despues de emitir este token: ya no sirve
+        if usuario["tv"] != int(fila[4] or 0):
+            raise HTTPException(status_code=401, detail=SESION_CERRADA)
 
         rol = normalizar_rol(fila[0])
         activo, en_mora = fila[1] is not False, bool(fila[3])

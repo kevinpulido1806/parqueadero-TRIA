@@ -1,7 +1,8 @@
+import threading
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg2 import errors as pg_errors
 from pydantic import BaseModel
 
@@ -12,7 +13,9 @@ from app.routers.parqueaderos import (
 from app.utils.config import (
     ABONAR_RESERVA, IVA_PORCENTAJE, MINUTOS_ANTES_INGRESO, PUNTOS_NO_SHOW, PUNTOS_POR_RESERVA,
 )
+from app.routers.facturas import buscar_recibo_salida, construir_recibo_salida
 from app.utils import esquema
+from app.utils.correo import enviar_recibo_salida
 from app.utils.seguridad import requiere_rol
 from app.utils.tarifas import COLUMNAS_TARIFA, liquidar, minutos_cobrados, tarifa_de
 
@@ -582,12 +585,72 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
         cursor.close()
         conexion.close()
 
+    # Si el vehiculo es de un cliente registrado, el recibo PDF le llega al correo (en otro hilo)
+    if id_usuario:
+        threading.Thread(target=_enviar_recibo_cliente, args=(id_registro,), daemon=True).start()
+
     cobro = f"{total:,}".replace(",", ".")
     extra = f" El cliente gano {puntos_ganados} puntos." if puntos_ganados else ""
     return {
         "mensaje": f"Salida registrada: {placa}. Cobrado ${cobro} (IVA incluido).{extra}",
+        "id_registro": id_registro,
+        "placa": placa,
         "subtotal": subtotal,
         "iva": iva,
         "total": total,
         "minutos": minutos,
+        "recibo_enviado_a_cliente": bool(id_usuario),
     }
+
+
+# ------------------------------------------------------------- recibo PDF de salida (CU-16)
+
+def _leer_recibo(id_registro):
+    conexion = _conectar()
+    cursor = conexion.cursor()
+    try:
+        return buscar_recibo_salida(cursor, id_registro)
+    finally:
+        cursor.close()
+        conexion.close()
+
+
+def _enviar_recibo_cliente(id_registro):
+    """Nunca lanza: un fallo de correo no afecta la salida."""
+    try:
+        r = _leer_recibo(id_registro)
+        if not r or not r["correo"]:
+            return
+        numero, contenido = construir_recibo_salida(r)
+        enviado = enviar_recibo_salida(
+            r["correo"], r["cliente"] or "cliente", numero, r["parqueadero"], r["placa"], r["minutos"],
+            r["subtotal"], r["iva"], r["total"], contenido, iva_pct=IVA_PORCENTAJE,
+        )
+        print(f"Recibo {numero}: correo al cliente={'ok' if enviado else 'FALLO'}")
+    except Exception as error:
+        print(f"Recibo de salida {id_registro}: no se pudo enviar el correo:", repr(error))
+
+
+@router_operador.get("/salidas/{id_registro}/recibo")
+def recibo_salida(id_registro: int, operador=Depends(requiere_rol("operador"))):
+    """Descarga el comprobante PDF de una salida ya registrada en el parqueadero del operador."""
+    id_parqueadero = _parqueadero_del_operador(operador)
+    try:
+        r = _leer_recibo(id_registro)
+    except Exception as error:
+        print("Error al buscar el recibo de salida:", repr(error))
+        raise HTTPException(status_code=500, detail="No se pudo generar el recibo")
+    if not r or r["id_parqueadero"] != id_parqueadero:
+        raise HTTPException(status_code=404, detail="Ese registro no existe en tu parqueadero")
+    if not r["salida"]:
+        raise HTTPException(status_code=400, detail="Ese vehiculo todavia no ha salido")
+    try:
+        numero, contenido = construir_recibo_salida(r)
+    except Exception as error:
+        print("Error al construir el recibo de salida:", repr(error))
+        raise HTTPException(status_code=500, detail="No se pudo generar el recibo")
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="recibo-{numero}.pdf"'},
+    )

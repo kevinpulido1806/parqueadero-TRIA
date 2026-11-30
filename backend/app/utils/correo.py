@@ -1,9 +1,3 @@
-"""Envio de correos de TRIA por Gmail. El HTML va dentro de este archivo.
-
-Variables de entorno (.env en local, Environment en Render):
-    CORREO_REMITENTE   -> cuenta de Gmail que envia
-    CORREO_CLAVE_APP   -> contrasena de aplicacion de 16 caracteres
-"""
 import base64
 import os
 import smtplib
@@ -245,4 +239,24 @@ def enviar_factura_pdf(destino, nombre, numero, parqueadero, placa, titular,
                  titular=escape(titular), subtotal=_cop(subtotal), iva=_cop(iva),
                  total=_cop(total), iva_pct=iva_pct)
     msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"factura-{numero}.pdf")
+    return _enviar(msg)
+
+def enviar_recibo_salida(destino, nombre, numero, parqueadero, placa, minutos,
+                         subtotal, iva, total, pdf_bytes, iva_pct=19):
+    """Recibo de salida (CU-16) al cliente registrado: minutos, Subtotal, IVA y Total. True si salio bien."""
+    titulo = "Gracias por usar TRIA"
+    intro = f"Tu vehiculo {placa} salio de {parqueadero} despues de {minutos} min. Aqui tienes tu recibo."
+    asunto = f"Recibo de salida {numero} - {parqueadero}"
+    texto = (
+        f"Hola {nombre},\n\n{intro}\n\n"
+        f"Recibo: {numero}\nParqueadero: {parqueadero}\nPlaca: {placa}\nMinutos: {minutos}\n"
+        f"Subtotal: {_cop(subtotal)}\nIVA ({iva_pct}%): {_cop(iva)}\nTotal: {_cop(total)}\n\n"
+        "El recibo va adjunto en PDF.\n"
+    )
+    msg = _armar(destino, asunto, texto, CONTENIDO_FACTURA, f"Recibo {numero} por {_cop(total)}",
+                 titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
+                 numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
+                 titular=escape(nombre), subtotal=_cop(subtotal), iva=_cop(iva),
+                 total=_cop(total), iva_pct=iva_pct)
+    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"recibo-{numero}.pdf")
     return _enviar(msg)

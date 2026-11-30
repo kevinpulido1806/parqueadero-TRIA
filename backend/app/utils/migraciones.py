@@ -13,6 +13,8 @@ SENTENCIAS = [
     "ALTER TABLE public.pagos_suscripcion ADD COLUMN IF NOT EXISTS iva numeric",
     # Ultima preferencia de Mercado Pago creada por el admin (para verificar el pago sin webhook)
     "ALTER TABLE public.suscripciones ADD COLUMN IF NOT EXISTS ultima_referencia text",
+    # Version del token: al cerrar sesion se incrementa y los JWT anteriores dejan de servir (CU-04)
+    "ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0",
 ]
 
 

@@ -1,4 +1,4 @@
-import { llamar, enviar } from './http'
+import { descargar, llamar, enviar } from './http'
 
 // Pestaña 1: reservas pagadas del día
 export const buscarReservas = (q = '') =>
@@ -19,3 +19,11 @@ export const obtenerLiquidacion = (idRegistro) =>
   llamar(`/operador/vehiculos-dentro/${idRegistro}/liquidacion`, {}, 'No se pudo calcular el cobro')
 export const registrarSalida = (idRegistro) =>
   enviar(`/operador/vehiculos-dentro/${idRegistro}/salida`, 'POST', undefined, 'No se pudo registrar la salida')
+
+// CU-16: comprobante PDF de la salida (Subtotal + IVA 19% + Total, minutos y placa)
+export const descargarReciboSalida = (idRegistro, placa = '') =>
+  descargar(
+    `/operador/salidas/${idRegistro}/recibo`,
+    `recibo-salida-${placa || idRegistro}.pdf`,
+    'No se pudo descargar el recibo',
+  )

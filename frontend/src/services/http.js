@@ -69,3 +69,20 @@ export async function descargar(ruta, nombreArchivo, mensajeError = 'No se pudo 
   a.remove()
   URL.revokeObjectURL(url)
 }
+
+// CU-04: cierra la sesión también en el servidor (invalida el JWT) y luego limpia el navegador.
+// Si el servidor no responde, igual se borra la sesión local para no dejar al usuario adentro.
+export async function cerrarSesionCompleta() {
+  const token = obtenerSesion()?.token
+  if (token) {
+    try {
+      await fetch(`${API_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    } catch {
+      /* sin conexión: se cierra igual en el navegador */
+    }
+  }
+  cerrarSesion()
+}

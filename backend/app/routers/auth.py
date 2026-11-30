@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 import pyotp
@@ -16,7 +16,8 @@ from app.utils.correo import (
     enviar_codigo_verificacion, enviar_codigo_revinculacion, enviar_aviso_revinculacion,
 )
 from app.utils.captcha import verificar_captcha
-from app.utils.seguridad import crear_token, normalizar_rol
+from app.utils import esquema
+from app.utils.seguridad import crear_token, normalizar_rol, usuario_actual, version_token
 from app.utils.suscripciones import aplicar_mora
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
@@ -506,7 +507,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
             _fallar_login(llave_login, 401, "Codigo de autenticacion incorrecto")
 
         # Se crea el token antes de gastar el codigo, por si falta configurar JWT_SECRET
-        token = crear_token(usuario[0], rol)
+        token = crear_token(usuario[0], rol, version_token(cursor, usuario[0]))
         # Un mismo codigo no se puede usar dos veces dentro de su periodo
         periodo = int(time.time() // 30)
 
@@ -720,3 +721,30 @@ def revincular_finalizar(datos: DatosConfirmacion):
     enviar_aviso_revinculacion(usuario[2], usuario[1])
 
     return {"mensaje": "Autenticador revinculado. Ya puedes iniciar sesion con el nuevo codigo"}
+
+# CERRAR SESION (CU-04): invalida en el servidor los JWT activos de este usuario
+@router.post("/logout")
+def cerrar_sesion(usuario=Depends(usuario_actual)):
+    if not esquema.COLUMNAS["token_version"]:
+        raise HTTPException(
+            status_code=500,
+            detail="Falta actualizar la base de datos (token_version). Corre docs/migracion_iva_ia.sql",
+        )
+    conexion = obtener_conexion()
+    if conexion is None:
+        raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
+    cursor = conexion.cursor()
+    try:
+        cursor.execute(
+            "UPDATE public.usuarios SET token_version = COALESCE(token_version, 0) + 1 WHERE id_usuario = %s",
+            (int(usuario["id_usuario"]),),
+        )
+        conexion.commit()
+    except Exception as error:
+        conexion.rollback()
+        print("Error al cerrar sesion:", repr(error))
+        raise HTTPException(status_code=500, detail="No se pudo cerrar la sesion")
+    finally:
+        cursor.close()
+        conexion.close()
+    return {"mensaje": "Sesion cerrada"}
