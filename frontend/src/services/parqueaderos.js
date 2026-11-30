@@ -1,178 +1,54 @@
-import { calcularCosto } from '../utils/reservas'
-import { llamar } from './http'
-
-// true = datos de mentira (el backend todavía no tiene estas rutas)
-// false = usa las rutas reales que debe hacer Kevin
-const USAR_MOCK = false
-
-const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
+import { llamar, enviar } from './http'
 
 // ---------------------------------------------------------------
-// DATOS DE MENTIRA (solo para practicar mientras Kevin hace las rutas)
-// Las reservas se guardan en el navegador (localStorage).
+// Parqueaderos y reservas del cliente
 // ---------------------------------------------------------------
-const BASE = [
-  {
-    id: 1, nombre: 'TRIA Centro', sector: 'Centro histórico',
-    lat: 4.5981, lng: -74.076, apertura: '06:00', cierre: '22:00',
-    tarifas: { carro: 5000, moto: 2500 },
-    cupos: { carro: { total: 40, disponibles: 12 }, moto: { total: 25, disponibles: 9 } },
-  },
-  {
-    id: 2, nombre: 'TRIA Chapinero', sector: 'Chapinero',
-    lat: 4.6486, lng: -74.0628, apertura: '06:00', cierre: '23:00',
-    tarifas: { carro: 6000, moto: 3000 },
-    cupos: { carro: { total: 30, disponibles: 3 }, moto: { total: 20, disponibles: 4 } },
-  },
-  {
-    id: 3, nombre: 'TRIA Usaquén', sector: 'Usaquén',
-    lat: 4.6951, lng: -74.0306, apertura: '07:00', cierre: '21:00',
-    tarifas: { carro: 4500, moto: 2000 },
-    cupos: { carro: { total: 25, disponibles: 0 }, moto: { total: 15, disponibles: 0 } },
-  },
-  {
-    id: 4, nombre: 'TRIA Parque 93', sector: 'Parque de la 93',
-    lat: 4.6762, lng: -74.0485, apertura: '06:00', cierre: '23:59',
-    tarifas: { carro: 7000, moto: 3500 },
-    cupos: { carro: { total: 50, disponibles: 31 }, moto: { total: 30, disponibles: 22 } },
-  },
-  {
-    id: 5, nombre: 'TRIA Aeropuerto', sector: 'El Dorado',
-    lat: 4.7016, lng: -74.1469, apertura: '00:00', cierre: '23:59',
-    tarifas: { carro: 8000, moto: 4000 },
-    cupos: { carro: { total: 120, disponibles: 80 }, moto: { total: 40, disponibles: 33 } },
-  },
-]
+export const obtenerParqueaderos = () =>
+  llamar('/parqueaderos', {}, 'No se pudieron cargar los parqueaderos')
 
-const CLAVE_MOCK = 'tria_reservas_mock'
+export const crearReserva = (datos) =>
+  llamar('/reservas', { method: 'POST', body: JSON.stringify(datos) }, 'No se pudo crear la reserva')
 
-function leerMock() {
-  try {
-    return JSON.parse(localStorage.getItem(CLAVE_MOCK) || '[]')
-  } catch {
-    return []
-  }
-}
+export const obtenerMisReservas = (idUsuario) =>
+  llamar(`/reservas?id_usuario=${encodeURIComponent(idUsuario ?? '')}`, {}, 'No se pudieron cargar tus reservas')
 
-function guardarMock(lista) {
-  try {
-    localStorage.setItem(CLAVE_MOCK, JSON.stringify(lista))
-  } catch {
-    /* sin almacenamiento disponible: la demo sigue funcionando sin guardar */
-  }
-}
-
-// Una reserva "vigente" es activa y todavía no terminó. En la demo, cada una descuenta un cupo.
-const vigente = (r) =>
-  r.estado === 'activa' && new Date(`${r.fecha}T${r.hora_fin}`) > new Date()
-
-function conCuposActuales() {
-  const vigentes = leerMock().filter(vigente)
-  const descontar = (p, tipo) => {
-    const usados = vigentes.filter((r) => r.id_parqueadero === p.id && r.tipo_vehiculo === tipo).length
-    return {
-      total: p.cupos[tipo].total,
-      disponibles: Math.max(0, p.cupos[tipo].disponibles - usados),
-    }
-  }
-  return BASE.map((p) => ({ ...p, cupos: { carro: descontar(p, 'carro'), moto: descontar(p, 'moto') } }))
-}
+export const cancelarReserva = (id) =>
+  llamar(`/reservas/${id}/cancelar`, { method: 'POST' }, 'No se pudo cancelar la reserva')
 
 // ---------------------------------------------------------------
-// FUNCIONES QUE USA LA PÁGINA
+// Pago con Mercado Pago en una PESTAÑA NUEVA (_blank): el usuario no sale de TRIA.
+//
+// Los navegadores bloquean las ventanas que se abren DESPUÉS de esperar al servidor.
+// Por eso la pestaña se abre en blanco en el mismo clic (abrirVentanaPago) y, cuando
+// el backend devuelve el link, se le cambia la dirección (iniciarPago).
 // ---------------------------------------------------------------
-
-export async function obtenerParqueaderos() {
-  if (USAR_MOCK) {
-    await pausa(300)
-    return conCuposActuales()
-  }
-  return llamar('/parqueaderos', {}, 'No se pudieron cargar los parqueaderos')
-}
-
-export async function crearReserva(datos) {
-  if (USAR_MOCK) {
-    await pausa(500)
-    const parqueadero = conCuposActuales().find((p) => p.id === datos.id_parqueadero)
-    if (!parqueadero) throw new Error('El parqueadero no existe')
-    if (parqueadero.cupos[datos.tipo_vehiculo].disponibles === 0) {
-      throw new Error('Ya no quedan cupos para ese tipo de vehículo')
-    }
-    const lista = leerMock()
-    const solapada = lista.some(
-      (r) =>
-        r.estado === 'activa' &&
-        r.placa === datos.placa &&
-        r.fecha === datos.fecha &&
-        datos.hora_inicio < r.hora_fin &&
-        datos.hora_fin > r.hora_inicio,
-    )
-    if (solapada) throw new Error('Esa placa ya tiene una reserva en ese horario')
-
-    const reserva = {
-      id: Date.now(),
-      id_usuario: datos.id_usuario,
-      id_parqueadero: parqueadero.id,
-      parqueadero: parqueadero.nombre,
-      tipo_vehiculo: datos.tipo_vehiculo,
-      placa: datos.placa,
-      fecha: datos.fecha,
-      hora_inicio: datos.hora_inicio,
-      hora_fin: datos.hora_fin,
-      espacio: `${datos.tipo_vehiculo === 'carro' ? 'C' : 'M'}-${Math.floor(Math.random() * 90) + 10}`,
-      costo_estimado: calcularCosto(parqueadero.tarifas[datos.tipo_vehiculo], datos.hora_inicio, datos.hora_fin),
-      estado: 'activa',
-    }
-    guardarMock([...lista, reserva])
-    return reserva
-  }
-  return llamar('/reservas', { method: 'POST', body: JSON.stringify(datos) }, 'No se pudo crear la reserva')
-}
-
-export async function obtenerMisReservas(idUsuario) {
-  if (USAR_MOCK) {
-    await pausa(200)
-    return leerMock().filter((r) => r.id_usuario === idUsuario)
-  }
-  return llamar(`/reservas?id_usuario=${encodeURIComponent(idUsuario)}`, {}, 'No se pudieron cargar tus reservas')
-}
-
-export async function cancelarReserva(id) {
-  if (USAR_MOCK) {
-    await pausa(300)
-    guardarMock(leerMock().map((r) => (r.id === id ? { ...r, estado: 'cancelada' } : r)))
-    return { mensaje: 'Reserva cancelada' }
-  }
-  return llamar(`/reservas/${id}/cancelar`, { method: 'POST' }, 'No se pudo cancelar la reserva')
-}
-
-// Abre YA una pestaña en blanco. Hay que llamarla dentro del clic del usuario: si se abre
-// después de esperar al servidor, el navegador la bloquea como ventana emergente.
 export function abrirVentanaPago() {
   const ventana = window.open('', '_blank')
-  if (ventana) {
-    ventana.opener = null
-    ventana.document.title = 'Mercado Pago'
-    ventana.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">Preparando tu pago…</p>'
+  if (!ventana) return null // bloqueada: EsperaPago muestra un enlace para abrirla a mano
+  try {
+    ventana.document.title = 'Mercado Pago · TRIA'
+    ventana.document.body.innerHTML =
+      '<p style="font-family:Arial,sans-serif;padding:2rem;color:#1e3a8a">Preparando el pago seguro con Mercado Pago…</p>'
+    ventana.opener = null // la pestaña de pago no puede controlar a TRIA
+  } catch {
+    /* algunos navegadores no dejan escribir en la pestaña nueva: no pasa nada */
   }
   return ventana
 }
 
-// Pide el link de pago y lo abre en la pestaña nueva (sin sacar al usuario de TRIA).
-export async function iniciarPago(idReserva, ventana = null) {
-  try {
-    const { init_point } = await llamar(
-      `/pagos/reservas/${idReserva}/crear`,
-      { method: 'POST' },
-      'No se pudo iniciar el pago',
-    )
-    if (ventana && !ventana.closed) ventana.location.href = init_point
-    else window.open(init_point, '_blank')
-    return { init_point }
-  } catch (err) {
-    if (ventana && !ventana.closed) ventana.close()
-    throw err
+function llevarAPago(ventana, initPoint) {
+  if (ventana && !ventana.closed) {
+    ventana.location.href = initPoint
+    return true
   }
+  // Sin pestaña previa: se intenta abrir (puede bloquearse; EsperaPago ofrece el enlace)
+  return Boolean(window.open(initPoint, '_blank', 'noopener'))
+}
+
+// Pide el link de pago de la reserva y lo abre en la pestaña nueva. Devuelve { init_point, abierta }
+export async function iniciarPago(idReserva, ventana = null) {
+  const datos = await llamar(`/pagos/reservas/${idReserva}/crear`, { method: 'POST' }, 'No se pudo iniciar el pago')
+  return { ...datos, abierta: llevarAPago(ventana, datos.init_point) }
 }
 
 // Le pide al servidor que confirme el pago directo con Mercado Pago (no depende del webhook).
@@ -183,5 +59,74 @@ export const verificarPago = (idReserva, idPago = null) =>
     'No se pudo verificar el pago',
   )
 
-// Datos del cliente, incluidos los puntos de fidelidad
+// ---------------------------------------------------------------
+// Aviso entre pestañas: la pestaña de resultado le dice a TRIA que el pago quedó confirmado
+// ---------------------------------------------------------------
+const CANAL = 'tria-pagos'
+const CLAVE_AVISO = 'tria_pago_confirmado'
+
+export function avisarPagoConfirmado(idReserva) {
+  const mensaje = { idReserva: String(idReserva), en: Date.now() }
+  try {
+    const canal = new BroadcastChannel(CANAL)
+    canal.postMessage(mensaje)
+    canal.close()
+  } catch {
+    /* navegador sin BroadcastChannel: se usa localStorage */
+  }
+  try {
+    localStorage.setItem(CLAVE_AVISO, JSON.stringify(mensaje))
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+// Devuelve una función para dejar de escuchar
+export function escucharPagoConfirmado(alRecibir) {
+  let canal = null
+  try {
+    canal = new BroadcastChannel(CANAL)
+    canal.onmessage = (e) => alRecibir(e.data)
+  } catch {
+    canal = null
+  }
+  const porStorage = (e) => {
+    if (e.key !== CLAVE_AVISO || !e.newValue) return
+    try {
+      alRecibir(JSON.parse(e.newValue))
+    } catch {
+      /* mensaje dañado */
+    }
+  }
+  window.addEventListener('storage', porStorage)
+  return () => {
+    canal?.close()
+    window.removeEventListener('storage', porStorage)
+  }
+}
+
+// ---------------------------------------------------------------
+// Motor de IA: recomendaciones según los hábitos del conductor
+// ---------------------------------------------------------------
+export function obtenerRecomendaciones({ hora, fecha, tipoVehiculo, lat, lng, limite = 3 } = {}) {
+  const p = new URLSearchParams()
+  if (hora) p.set('hora', hora)
+  if (fecha) p.set('fecha', fecha)
+  if (tipoVehiculo) p.set('tipo_vehiculo', tipoVehiculo)
+  if (lat != null && lng != null) {
+    p.set('lat', String(lat))
+    p.set('lng', String(lng))
+  }
+  p.set('limite', String(limite))
+  return llamar(`/recomendaciones?${p.toString()}`, {}, 'No se pudieron calcular las recomendaciones')
+}
+
+// ---------------------------------------------------------------
+// Perfil, vehículos y puntos de fidelidad
+// ---------------------------------------------------------------
 export const obtenerPerfil = () => llamar('/usuarios/me', {}, 'No se pudo cargar tu perfil')
+export const actualizarPerfil = (nombre) => enviar('/usuarios/me', 'PUT', { nombre }, 'No se pudo guardar tu perfil')
+export const agregarVehiculo = (placa, tipoVehiculo) =>
+  enviar('/usuarios/me/vehiculos', 'POST', { placa, tipo_vehiculo: tipoVehiculo }, 'No se pudo agregar el vehículo')
+export const eliminarVehiculo = (placa) =>
+  enviar(`/usuarios/me/vehiculos/${encodeURIComponent(placa)}`, 'DELETE', undefined, 'No se pudo eliminar el vehículo')

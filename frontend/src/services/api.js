@@ -27,12 +27,13 @@ async function post(ruta, datos, mensajeError) {
   return cuerpo
 }
 
-export async function registrar(datos) {
+// Paso 1 del registro. `captcha` es el token de Google reCAPTCHA: el backend lo valida.
+export async function registrar({ nombre, correo, clave, captcha }) {
   if (USAR_MOCK) {
     await pausa(500)
     return { mensaje: 'Usuario creado', qr: null }
   }
-  return post('/auth/registrar', datos, 'No se pudo registrar') // devuelve { qr, ... }
+  return post('/auth/registrar', { nombre, correo, clave, captcha }, 'No se pudo registrar')
 }
 
 // Paso 2 del registro: verifica el código del correo. El backend devuelve { qr }
@@ -59,16 +60,18 @@ export async function confirmarAutenticador({ correo, clave, codigo }) {
   return post('/auth/confirmar-autenticador', { correo, clave, codigo }, 'No se pudo confirmar el código')
 }
 
-// Paso 1 del login: valida correo y clave. Si es una cuenta antigua sin vincular, devuelve { qr }.
-export async function pedirAcceso({ correo, clave }) {
+// Paso 1 del login: CAPTCHA + correo + clave. Devuelve { requiere_codigo, desafio, qr? }.
+// El `desafio` es obligatorio en el paso 2 (así nadie se salta el CAPTCHA).
+export async function pedirAcceso({ correo, clave, captcha }) {
   if (USAR_MOCK) {
     await pausa(300)
-    return { requiere_codigo: true, qr: null }
+    return { requiere_codigo: true, desafio: 'demo', qr: null }
   }
-  return post('/auth/login', { correo, clave }, 'Correo o contraseña incorrectos')
+  return post('/auth/login', { correo, clave, captcha }, 'Correo o contraseña incorrectos')
 }
 
-export async function iniciarSesion({ correo, clave, codigo }) {
+// Paso 2 del login: código TOTP de 6 dígitos + desafío del paso 1. Devuelve { token, usuario }
+export async function iniciarSesion({ correo, clave, codigo, desafio }) {
   if (USAR_MOCK) {
     await pausa(500)
     if (codigo.length !== 6) throw new Error('El código debe tener 6 dígitos')
@@ -79,7 +82,7 @@ export async function iniciarSesion({ correo, clave, codigo }) {
     else if (correo.includes('operador')) rol = 'operador'
     return { token: 'demo', usuario: { nombre: correo.split('@')[0], correo, rol } }
   }
-  const datos = await post('/auth/login', { correo, clave, codigo }, 'Credenciales o código incorrectos')
+  const datos = await post('/auth/login', { correo, clave, codigo, desafio }, 'Credenciales o código incorrectos')
   const rol = normalizarRol(datos.usuario?.rol)
   if (!rol) throw new Error('Tu cuenta no tiene un rol válido. Habla con el administrador.')
   return { ...datos, usuario: { ...datos.usuario, rol } }

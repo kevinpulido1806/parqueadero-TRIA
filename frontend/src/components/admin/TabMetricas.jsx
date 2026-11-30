@@ -59,7 +59,11 @@ export default function TabMetricas({ parqueaderos }) {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Dato titulo="Ingresos del periodo" valor={formatoCOP(datos.totales.ingresos)} />
+            <Dato titulo="Ingresos del periodo (con IVA)" valor={formatoCOP(datos.totales.ingresos)} />
+            <Dato titulo="Ingresos netos (sin IVA)" valor={formatoCOP(datos.totales.ingresos_netos ?? datos.totales.ingresos)} />
+            <Dato titulo={`IVA recaudado (${datos.totales.iva_porcentaje ?? 19}%)`} valor={formatoCOP(datos.totales.iva_recaudado ?? 0)} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Dato titulo="Reservas pagadas" valor={datos.totales.reservas} />
             <Dato titulo="Vehículos que ingresaron" valor={datos.totales.vehiculos} />
           </div>
@@ -71,7 +75,10 @@ export default function TabMetricas({ parqueaderos }) {
           )}
           <div className="grid gap-6 lg:grid-cols-2">
             <Tarjeta titulo="Ocupación actual"><BarrasOcupacion datos={datos.ocupacion} /></Tarjeta>
-            <Tarjeta titulo="Ingresos por día"><LineaPorDia datos={datos.ingresos_por_dia} moneda nombre="Ingresos" /></Tarjeta>
+            <Tarjeta titulo="Ingresos por día (con IVA)"><LineaPorDia datos={datos.ingresos_por_dia} moneda nombre="Ingresos" /></Tarjeta>
+            {datos.iva_por_dia && (
+              <Tarjeta titulo="IVA recaudado por día"><LineaPorDia datos={datos.iva_por_dia} moneda nombre="IVA" /></Tarjeta>
+            )}
             <Tarjeta titulo="Reservas pagadas por día"><LineaPorDia datos={datos.reservas_por_dia} nombre="Reservas" /></Tarjeta>
             <Tarjeta titulo="Vehículos que ingresaron por día"><LineaPorDia datos={datos.vehiculos_por_dia} nombre="Vehículos" /></Tarjeta>
             <div className="lg:col-span-2">

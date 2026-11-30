@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { campo, boton } from './estilos'
-import { crearReserva, abrirVentanaPago } from '../services/parqueaderos'
+import { abrirVentanaPago, crearReserva } from '../services/parqueaderos'
 import {
-  hoyISO, horaActual, normalizarPlaca, tipoPorPlaca, tarifaDe, textoTarifa, formatoCOP, CARGO_RESERVA,
+  hoyISO, horaActual, normalizarPlaca, tipoPorPlaca, tarifaDe, textoTarifa, formatoCOP, CARGO_RESERVA, IVA_RESERVA, IVA_PORCENTAJE, TOTAL_RESERVA,
 } from '../utils/reservas'
 
 export default function FormularioReserva({ parqueadero, usuario, onCancelar, onReservado }) {
@@ -41,7 +41,7 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
     setError('')
     setPlacaRepetida('')
     setCargando(true)
-    // La pestaña de pago se abre AQUÍ, dentro del clic, para que el navegador no la bloquee
+    // La pestaña de Mercado Pago se abre YA (en el clic), si no el navegador la bloquea
     const ventana = abrirVentanaPago()
     try {
       const reserva = await crearReserva({
@@ -52,9 +52,9 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
         fecha: form.fecha,
         hora_inicio: form.hora_inicio,
       })
-      onReservado(reserva, ventana) // el panel continúa con el pago
+      onReservado(reserva, ventana) // el panel continúa con el pago en la pestaña nueva
     } catch (err) {
-      if (ventana && !ventana.closed) ventana.close()
+      ventana?.close()
       if (err.status === 409) setPlacaRepetida(form.placa)
       else setError(err.message)
     } finally {
@@ -116,13 +116,17 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
       </div>
 
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900 space-y-2">
-        <p className="font-bold">💳 Pago previo de {formatoCOP(CARGO_RESERVA)} para asegurar tu cupo</p>
+        <p className="font-bold">💳 Pago previo de {formatoCOP(TOTAL_RESERVA)} (IVA incluido) para asegurar tu cupo</p>
+        <p className="text-blue-800">
+          Subtotal {formatoCOP(CARGO_RESERVA)} + IVA {IVA_PORCENTAJE}% {formatoCOP(IVA_RESERVA)} = <b>{formatoCOP(TOTAL_RESERVA)}</b>
+        </p>
         <p>
-          Pagas con Mercado Pago en una pestaña nueva: no sales de TRIA. Si no llegas, este valor no se
-          devuelve y se descuentan puntos de fidelidad.
+          Mercado Pago se abre en una pestaña nueva: no sales de TRIA. Tu cupo queda protegido desde 15 minutos
+          antes hasta 20 minutos después de tu hora de llegada. Si no llegas, este valor no se devuelve y se
+          descuentan puntos de fidelidad.
         </p>
         <p className="text-blue-800">
-          El parqueo se cobra al salir: {tipo ? textoTarifa(tarifaDe(parqueadero, tipo)) : 'por minuto, con un tope (tarifa plena)'}.
+          El parqueo se cobra al salir: {tipo ? textoTarifa(tarifaDe(parqueadero, tipo)) : 'por minuto, con un tope (tarifa plena), más IVA'}.
         </p>
       </div>
 
@@ -139,7 +143,7 @@ export default function FormularioReserva({ parqueadero, usuario, onCancelar, on
       {error && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{error}</p>}
 
       <button className={boton} disabled={cargando}>
-        {cargando ? 'Procesando...' : `Reservar y pagar ${formatoCOP(CARGO_RESERVA)}`}
+        {cargando ? 'Procesando...' : `Reservar y pagar ${formatoCOP(TOTAL_RESERVA)}`}
       </button>
       <button type="button" onClick={onCancelar} className="w-full text-sm text-gray-500">
         Volver al parqueadero

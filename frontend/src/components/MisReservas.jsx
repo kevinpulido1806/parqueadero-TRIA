@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { campo } from './estilos'
-import { descargarFactura } from '../services/facturas'
-import { formatoCOP, formatoFecha, estadoVisible } from '../utils/reservas'
+import { descargarFactura, enviarFacturaCorreo } from '../services/facturas'
+import { formatoCOP, formatoFecha, estadoVisible, horaLimitePago } from '../utils/reservas'
 
 // Dos usos:
 //  - Mapa:      <MisReservas limite={3} ... />          tarjeta compacta con las más recientes
@@ -14,6 +14,8 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
   const [estado, setEstado] = useState('todas')
   const [descargando, setDescargando] = useState(null)
   const [errorFactura, setErrorFactura] = useState('')
+  const [enviando, setEnviando] = useState(null)
+  const [avisoFactura, setAvisoFactura] = useState('')
 
   const lista = useMemo(() => {
     const filtradas = reservas
@@ -40,8 +42,22 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
     }
   }
 
+  const mandarCorreo = async (id) => {
+    setEnviando(id)
+    setErrorFactura('')
+    setAvisoFactura('')
+    try {
+      const r = await enviarFacturaCorreo(id)
+      setAvisoFactura(r.mensaje || 'Te enviamos la factura a tu correo')
+    } catch (err) {
+      setErrorFactura(err.message)
+    } finally {
+      setEnviando(null)
+    }
+  }
+
   const limpiar = () => { setDesde(''); setHasta(''); setEstado('todas') }
-  const totalPagado = lista.filter((r) => r.pagada && r.estado !== 'cancelada')
+  const totalPagado = lista.filter((r) => r.pagada && r.estado !== 'cancelada' && r.estado !== 'vencida')
     .reduce((suma, r) => suma + (r.costo_estimado || 0), 0)
 
   return (
@@ -76,6 +92,7 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
               <option value="finalizada">Finalizadas</option>
               <option value="no_llego">No llegó</option>
               <option value="cancelada">Canceladas</option>
+              <option value="vencida">Vencidas (sin pago a tiempo)</option>
             </select>
           </label>
           <button onClick={limpiar} className="border border-gray-300 rounded-lg p-3 text-gray-700 hover:bg-gray-50">
@@ -85,6 +102,7 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
       )}
 
       {errorFactura && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{errorFactura}</p>}
+      {avisoFactura && <p className="text-green-700 text-sm bg-green-50 p-3 rounded-lg">{avisoFactura}</p>}
 
       {conFiltros && (
         <div className="flex flex-wrap justify-between gap-2 text-gray-600">
@@ -113,6 +131,12 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
                   <p className="text-sm text-gray-500">
                     {formatoFecha(r.fecha)} · llegada {r.hora_inicio} · {r.tipo_vehiculo === 'carro' ? '🚗' : '🏍️'} {r.placa}
                   </p>
+                  {est.id === 'pendiente_pago' && horaLimitePago(r) && (
+                    <p className="text-xs text-amber-700">Paga antes de las {horaLimitePago(r)} o la reserva se vence</p>
+                  )}
+                  {est.id === 'vencida' && (
+                    <p className="text-xs text-red-600">Su reserva se venció porque no pagó a tiempo. Haga una reserva nueva.</p>
+                  )}
                 </div>
                 <div className="text-right space-y-1">
                   <p className="font-bold text-blue-700">{formatoCOP(r.costo_estimado)}</p>
@@ -138,6 +162,15 @@ export default function MisReservas({ reservas, onCancelar, onPagar, limite = 3,
                         className="text-sm bg-blue-700 text-white px-3 py-1 rounded-lg hover:bg-blue-800 disabled:opacity-50"
                       >
                         {descargando === r.id ? 'Descargando...' : 'Descargar Factura PDF'}
+                      </button>
+                    )}
+                    {r.pagada && est.id !== 'cancelada' && (
+                      <button
+                        onClick={() => mandarCorreo(r.id)}
+                        disabled={enviando === r.id}
+                        className="text-sm border border-blue-700 text-blue-700 px-3 py-1 rounded-lg hover:bg-blue-50 disabled:opacity-50"
+                      >
+                        {enviando === r.id ? 'Enviando...' : 'Enviar a mi correo'}
                       </button>
                     )}
                   </div>

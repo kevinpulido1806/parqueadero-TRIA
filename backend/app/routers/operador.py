@@ -6,11 +6,13 @@ from psycopg2 import errors as pg_errors
 from pydantic import BaseModel
 
 from app.routers.parqueaderos import (
-    ZONA, DESFASE, PLACAS, AYUDA_PLACA, _a_local, _ahora_utc, _conectar, _hhmm,
+    ZONA, DESFASE, PLACAS, AYUDA_PLACA, ANTES, _a_local, _ahora_utc, _conectar, _hhmm,
+    expirar_sin_pago,
 )
 from app.utils.config import (
-    ABONAR_RESERVA, MINUTOS_ANTES_INGRESO, MINUTOS_RETENCION, PUNTOS_NO_SHOW,
+    ABONAR_RESERVA, IVA_PORCENTAJE, MINUTOS_ANTES_INGRESO, PUNTOS_NO_SHOW, PUNTOS_POR_RESERVA,
 )
+from app.utils import esquema
 from app.utils.seguridad import requiere_rol
 from app.utils.tarifas import COLUMNAS_TARIFA, liquidar, minutos_cobrados, tarifa_de
 
@@ -73,8 +75,9 @@ def _fila_json(f):
 
 
 def _espacio_libre_ahora(cursor, id_parqueadero, tipo, ahora, excluir_reserva=None):
-    """Espacio del tipo que esta libre ahora: sin vehiculo adentro y sin reserva que lo
-    retenga en la proxima ventana de retencion. Lo bloquea para que nadie lo tome a la vez."""
+    """Espacio del tipo que esta libre ahora: sin vehiculo adentro y sin reserva cuya ventana
+    protegida [llegada - 15 min, llegada + 20 min) este corriendo. Asi un carro ocasional nunca
+    ocupa el cupo de una reserva que esta por llegar. Lo bloquea para que nadie lo tome a la vez."""
     cursor.execute(
         """
         SELECT e.id_espacio, e.numero_espacio
@@ -88,14 +91,14 @@ def _espacio_libre_ahora(cursor, id_parqueadero, tipo, ahora, excluir_reserva=No
             SELECT 1 FROM public.reservas r
             WHERE r.id_espacio = e.id_espacio
                 AND r.estado IN ('sin_confirmar', 'confirmada')
-                AND r.fecha_entrada < %s AND r.fecha_salida > %s
+                AND r.fecha_entrada <= %s AND r.fecha_salida > %s
                 AND r.id_reserva <> COALESCE(%s, -1)
         )
         ORDER BY e.id_espacio
         LIMIT 1
         FOR UPDATE OF e
         """,
-        (id_parqueadero, tipo, ahora + timedelta(minutes=MINUTOS_RETENCION), ahora, excluir_reserva),
+        (id_parqueadero, tipo, ahora + ANTES, ahora, excluir_reserva),
     )
     return cursor.fetchone()
 
@@ -133,9 +136,13 @@ def listar_reservas(q: Optional[str] = None, operador=Depends(requiere_rol("oper
     conexion = _conectar()
     cursor = conexion.cursor()
     try:
+        # Libera las no pagadas y marca No-Show las que pasaron la tolerancia
+        expirar_sin_pago(cursor)
+        conexion.commit()
         cursor.execute(consulta, params)
         filas = cursor.fetchall()
     except Exception as error:
+        conexion.rollback()
         print("Error al listar reservas del operador:", error)
         raise HTTPException(status_code=500, detail="No se pudieron cargar las reservas")
     finally:
@@ -190,7 +197,7 @@ def registrar_ingreso(id_reserva: int, operador=Depends(requiere_rol("operador")
         if ahora >= fin_retencion:
             raise HTTPException(
                 status_code=400,
-                detail="Ya paso el tiempo de espera de esta reserva. Marca que no llego"
+                detail="Ya paso la tolerancia de esta reserva (20 min despues de la llegada). Marca que no llego"
             )
 
         cursor.execute(
@@ -293,7 +300,7 @@ def marcar_no_llego(id_reserva: int, operador=Depends(requiere_rol("operador")))
         nombre, puntos = (cliente or ("el cliente", 0))
         descontados = min(PUNTOS_NO_SHOW, puntos)  # nunca baja de 0
         cursor.execute(
-            "UPDATE public.usuarios SET puntos_fidelidad = puntos_fidelidad - %s WHERE id_usuario = %s",
+            "UPDATE public.usuarios SET puntos_fidelidad = COALESCE(puntos_fidelidad, 0) - %s WHERE id_usuario = %s",
             (descontados, id_usuario),
         )
         conexion.commit()
@@ -423,6 +430,7 @@ def vehiculos_dentro(operador=Depends(requiere_rol("operador"))):
             "minutos": minutos_cobrados(f[4], ahora),
             "tarifa_minuto": t_min,
             "tarifa_plena": t_plena,
+            "iva_porcentaje": IVA_PORCENTAJE,
         })
     return resultado
 
@@ -493,7 +501,7 @@ def liquidacion(id_registro: int, operador=Depends(requiere_rol("operador"))):
 
     return {k: resultado[k] for k in (
         "placa", "minutos", "tarifa_minuto", "tarifa_plena", "valor_por_minutos",
-        "aplica_tope", "abono_reserva", "total",
+        "aplica_tope", "abono_reserva", "subtotal", "iva_porcentaje", "iva", "total",
     )}
 
 
@@ -508,6 +516,7 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
         registro = _registro_abierto(cursor, id_registro, id_parqueadero, bloquear=True)
         resultado = calcular_liquidacion(cursor, registro, ahora)
         total, minutos = resultado["total"], resultado["minutos"]
+        subtotal, iva = resultado["subtotal"], resultado["iva"]
         id_reserva, id_usuario, placa = registro[2], registro[3], registro[1]
 
         cursor.execute(
@@ -519,6 +528,7 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
             (ahora, total, id_registro),
         )
 
+        puntos_ganados = 0
         if id_reserva:
             cursor.execute(
                 """
@@ -527,8 +537,30 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
                 """,
                 (total, id_reserva),
             )
+            # El cliente cumplio su reserva: gana puntos de fidelidad
+            if id_usuario and PUNTOS_POR_RESERVA > 0:
+                cursor.execute(
+                    """
+                    UPDATE public.usuarios
+                    SET puntos_fidelidad = COALESCE(puntos_fidelidad, 0) + %s
+                    WHERE id_usuario = %s
+                    """,
+                    (PUNTOS_POR_RESERVA, id_usuario),
+                )
+                puntos_ganados = PUNTOS_POR_RESERVA
 
-        if total > 0:
+        if total > 0 and esquema.COLUMNAS["pagos_iva"]:
+            cursor.execute(
+                """
+                INSERT INTO public.pagos
+                (id_usuario, id_reserva, valor, subtotal, iva, metodo_pago, estado_pago, origen,
+                id_parqueadero, id_registro, fecha_pago)
+                VALUES (%s, %s, %s, %s, %s, 'efectivo', 'aprobado', 'salida', %s, %s, %s)
+                """,
+                (id_usuario, id_reserva, total, subtotal, iva, id_parqueadero, id_registro, ahora),
+            )
+        elif total > 0:
+            # La base aun no tiene subtotal/iva (falta correr docs/migracion_iva_ia.sql)
             cursor.execute(
                 """
                 INSERT INTO public.pagos
@@ -544,15 +576,18 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
         raise
     except Exception as error:
         conexion.rollback()
-        print("Error al registrar salida:", error)
+        print("Error al registrar salida:", repr(error))
         raise HTTPException(status_code=500, detail="No se pudo registrar la salida")
     finally:
         cursor.close()
         conexion.close()
 
     cobro = f"{total:,}".replace(",", ".")
+    extra = f" El cliente gano {puntos_ganados} puntos." if puntos_ganados else ""
     return {
-        "mensaje": f"Salida registrada: {placa}. Cobrado ${cobro}",
+        "mensaje": f"Salida registrada: {placa}. Cobrado ${cobro} (IVA incluido).{extra}",
+        "subtotal": subtotal,
+        "iva": iva,
         "total": total,
         "minutos": minutos,
     }

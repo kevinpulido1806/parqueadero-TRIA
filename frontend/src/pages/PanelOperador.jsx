@@ -9,7 +9,8 @@ import {
   obtenerVehiculosDentro, obtenerLiquidacion, registrarSalida,
 } from '../services/operador'
 import {
-  formatoCOP, formatoFecha, hoyISO, normalizarPlaca, tipoPorPlaca, liquidar, formatoTiempo, CARGO_RESERVA,
+  formatoCOP, formatoFecha, hoyISO, normalizarPlaca, tipoPorPlaca, liquidar, formatoTiempo, TOTAL_RESERVA,
+  IVA_PORCENTAJE,
 } from '../utils/reservas'
 
 const REFRESCO_MS = 30000
@@ -168,7 +169,7 @@ function TabReservasDia() {
           <p>Al marcar la inasistencia de <b>{paraNoLlego.cliente}</b>:</p>
           <ul className="list-disc pl-5 space-y-1">
             <li>Se le <b>descuentan puntos de fidelidad</b>.</li>
-            <li>La plataforma retiene el cargo de reserva de {formatoCOP(CARGO_RESERVA)}.</li>
+            <li>La plataforma retiene el cargo de reserva de {formatoCOP(TOTAL_RESERVA)} (IVA incluido).</li>
             <li>El cupo queda libre.</li>
           </ul>
           <p>Esta acción no se puede deshacer.</p>
@@ -336,7 +337,7 @@ function TabDentro() {
                     </p>
                     {aprox && (
                       <p className="text-sm text-gray-500">
-                        Va en aprox. <b>{formatoCOP(aprox.total)}</b>{aprox.aplicaTope ? ' (tarifa plena)' : ''}
+                        Va en aprox. <b>{formatoCOP(aprox.total)}</b> con IVA{aprox.aplicaTope ? ' (tarifa plena)' : ''}
                       </p>
                     )}
                   </div>
@@ -372,9 +373,17 @@ function TabDentro() {
             {liq.abono_reserva > 0 && (
               <div className="flex justify-between"><span>Abono de la reserva</span><b>− {formatoCOP(liq.abono_reserva)}</b></div>
             )}
+            <div className="flex justify-between border-t border-gray-200 pt-1">
+              <span>Subtotal {liq.aplica_tope ? '(tarifa plena)' : '(por minuto)'}</span>
+              <b>{formatoCOP(liq.subtotal ?? liq.total)}</b>
+            </div>
+            <div className="flex justify-between">
+              <span>IVA ({liq.iva_porcentaje ?? IVA_PORCENTAJE}%)</span>
+              <b>{formatoCOP(liq.iva ?? 0)}</b>
+            </div>
           </div>
           <p className="text-center text-gray-500">
-            {liq.aplica_tope ? 'Se aplicó la tarifa plena' : 'Se cobra por minuto'}
+            {liq.aplica_tope ? 'Se aplicó la tarifa plena (tope)' : 'Se cobra por minuto'} · Total con IVA
           </p>
           <p className="text-center text-3xl font-bold text-blue-700">{formatoCOP(liq.total)}</p>
           <p className="text-center">Cobra este valor al cliente antes de dejarlo salir.</p>

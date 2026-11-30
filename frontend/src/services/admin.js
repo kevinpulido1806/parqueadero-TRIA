@@ -21,3 +21,15 @@ export const descargarReporteAdmin = (dias, idParqueadero) =>
     `reporte-tria-${dias}-dias.pdf`,
     'No se pudo generar el reporte',
   )
+
+// Suscripción mensual del administrador (base + IVA 19%). Funciona aunque la cuenta esté en mora.
+export const obtenerSuscripcion = () => llamar('/admin/suscripcion', {}, 'No se pudo cargar tu suscripción')
+export const crearPagoSuscripcion = () =>
+  enviar('/admin/suscripcion/pagar', 'POST', undefined, 'No se pudo iniciar el pago de la suscripción')
+export const verificarPagoSuscripcion = (idPago = null) =>
+  enviar(
+    `/admin/suscripcion/verificar${idPago ? `?payment_id=${encodeURIComponent(idPago)}` : ''}`,
+    'POST',
+    undefined,
+    'No se pudo verificar el pago',
+  )

@@ -7,7 +7,9 @@ from pydantic import BaseModel, EmailStr, Field
 
 from app.routers.admin import _dias, _serie
 from app.routers.parqueaderos import _a_local, _conectar
-from app.utils.config import DIAS_SUSCRIPCION, VALOR_SUSCRIPCION
+from app.utils.config import (
+    DIAS_SUSCRIPCION, IVA_PORCENTAJE, VALOR_SUSCRIPCION, desglose_iva, sql_iva, sql_iva_suscripcion,
+)
 from app.utils.reportes import cop, generar_pdf, grafica_barras, grafica_linea
 from app.utils.seguridad import requiere_rol
 from app.utils.suscripciones import ahora_utc, aplicar_mora, registrar_pago_suscripcion
@@ -169,9 +171,16 @@ def eliminar_usuario(id_usuario: int, yo=Depends(solo_superadmin)):
                             (espacios,))
                 reservas = [f[0] for f in cursor.fetchall()]
 
+                # Primero los pagos (pueden apuntar a reservas y a registros de entrada/salida)
+                cursor.execute(
+                    """
+                    DELETE FROM public.pagos
+                    WHERE id_parqueadero = ANY(%s) OR id_reserva = ANY(%s)
+                    OR id_registro IN (SELECT id_registro FROM public.entradas_salidas WHERE id_espacio = ANY(%s))
+                    """,
+                    (parqueaderos, reservas, espacios),
+                )
                 cursor.execute("DELETE FROM public.entradas_salidas WHERE id_espacio = ANY(%s)", (espacios,))
-                cursor.execute("DELETE FROM public.pagos WHERE id_parqueadero = ANY(%s) OR id_reserva = ANY(%s)",
-                            (parqueaderos, reservas))
                 cursor.execute("DELETE FROM public.reservas WHERE id_espacio = ANY(%s)", (espacios,))
                 cursor.execute("DELETE FROM public.espacio WHERE id_parqueadero = ANY(%s)", (parqueaderos,))
                 _borrar_opcional(cursor, "DELETE FROM public.tarifas WHERE id_parqueadero = ANY(%s)",
@@ -185,23 +194,26 @@ def eliminar_usuario(id_usuario: int, yo=Depends(solo_superadmin)):
             cursor.execute("DELETE FROM public.pagos_suscripcion WHERE id_usuario = %s", (id_usuario,))
             cursor.execute("DELETE FROM public.suscripciones WHERE id_usuario = %s", (id_usuario,))
 
-        # Lo propio de la cuenta (cliente o cualquier rol): ingresos, pagos, reservas, vehiculos
-        cursor.execute(
-            """
-            DELETE FROM public.entradas_salidas
+        # Lo propio de la cuenta (cliente o cualquier rol): pagos, ingresos, reservas, vehiculos.
+        # Orden: pagos -> entradas_salidas -> reservas -> vehiculos -> usuario (por las llaves foraneas)
+        registros = """
+            SELECT id_registro FROM public.entradas_salidas
             WHERE id_usuario = %s
             OR id_reserva IN (SELECT id_reserva FROM public.reservas WHERE id_usuario = %s)
             OR placa IN (SELECT placa FROM public.vehiculos WHERE id_usuario = %s)
-            """,
-            (id_usuario, id_usuario, id_usuario),
-        )
+        """
         cursor.execute(
-            """
+            f"""
             DELETE FROM public.pagos
             WHERE id_usuario = %s
             OR id_reserva IN (SELECT id_reserva FROM public.reservas WHERE id_usuario = %s)
+            OR id_registro IN ({registros})
             """,
-            (id_usuario, id_usuario),
+            (id_usuario, id_usuario, id_usuario, id_usuario, id_usuario),
+        )
+        cursor.execute(
+            f"DELETE FROM public.entradas_salidas WHERE id_registro IN ({registros})",
+            (id_usuario, id_usuario, id_usuario),
         )
         cursor.execute("DELETE FROM public.reservas WHERE id_usuario = %s", (id_usuario,))
         cursor.execute("DELETE FROM public.vehiculos WHERE id_usuario = %s", (id_usuario,))
@@ -270,6 +282,8 @@ def listar_administradores(yo=Depends(solo_superadmin)):
             "id": f[0], "nombre": f[1], "correo": f[2], "activo": f[3],
             "desactivado_por_mora": f[4], "parqueaderos": f[5],
             "valor_mensual": f[6] if f[6] is not None else VALOR_SUSCRIPCION,
+            "total_con_iva": desglose_iva(f[6] if f[6] is not None else VALOR_SUSCRIPCION)[2],
+            "iva_porcentaje": IVA_PORCENTAJE,
             "estado_suscripcion": _estado_suscripcion(f[7], f[8], ahora),
             "ultimo_pago": _iso(f[7]),
             "vence": _iso(f[8]),
@@ -318,8 +332,8 @@ def cambiar_suscripcion(id_admin: int, cambio: CambioSuscripcion, yo=Depends(sol
 
 @router_superadmin.post("/administradores/{id_admin}/registrar-pago")
 def registrar_pago_admin(id_admin: int, yo=Depends(solo_superadmin)):
-    """Registra a mano el pago del mes de un administrador (corre el vencimiento y lo reactiva
-    si estaba en mora). Mientras no exista el pago por Mercado Pago del lado del admin."""
+    """Registra a mano el pago del mes de un administrador (base + IVA), corre el vencimiento y lo
+    reactiva si estaba en mora. Para pagos por transferencia; lo normal es que el admin pague por Mercado Pago."""
     conexion = _conectar()
     cursor = conexion.cursor()
     try:
@@ -327,7 +341,7 @@ def registrar_pago_admin(id_admin: int, yo=Depends(solo_superadmin)):
         cursor.execute("SELECT valor_mensual FROM public.suscripciones WHERE id_usuario = %s", (id_admin,))
         fila = cursor.fetchone()
         valor = fila[0] if fila else VALOR_SUSCRIPCION
-        vence = registrar_pago_suscripcion(cursor, id_admin, valor)
+        vence, total = registrar_pago_suscripcion(cursor, id_admin, valor)
         conexion.commit()
     except HTTPException:
         conexion.rollback()
@@ -339,7 +353,8 @@ def registrar_pago_admin(id_admin: int, yo=Depends(solo_superadmin)):
     finally:
         cursor.close()
         conexion.close()
-    return {"mensaje": "Pago registrado", "vence": _iso(vence)}
+    cobro = f"{total:,}".replace(",", ".")
+    return {"mensaje": f"Pago registrado por ${cobro} (IVA incluido)", "vence": _iso(vence), "total": total}
 
 
 @router_superadmin.get("/clientes")
@@ -409,26 +424,30 @@ def listar_pagos(limite: int = Query(200, ge=1, le=1000), yo=Depends(solo_supera
 
 def datos_metricas_globales(cursor, dias):
     """Ingresos de DOS fuentes: pagos de clientes (cargo de reserva + cobros de salida) y
-    suscripciones de administradores."""
+    suscripciones de administradores. Cada fuente con su IVA discriminado."""
     fechas, inicio = _dias(dias)
 
     cursor.execute(
-        """
-        SELECT (fecha_pago - interval '5 hours')::date, SUM(valor)
-        FROM public.pagos WHERE estado_pago = 'aprobado' AND fecha_pago >= %s GROUP BY 1
+        f"""
+        SELECT (pg.fecha_pago - interval '5 hours')::date, SUM(pg.valor), SUM({sql_iva('pg')})
+        FROM public.pagos pg WHERE pg.estado_pago = 'aprobado' AND pg.fecha_pago >= %s GROUP BY 1
         """,
         (inicio,),
     )
-    ingresos_clientes = _serie(fechas, cursor.fetchall())
+    filas = cursor.fetchall()
+    ingresos_clientes = _serie(fechas, filas)
+    iva_clientes = sum(float(f[2] or 0) for f in filas)
 
     cursor.execute(
-        """
-        SELECT (fecha_pago - interval '5 hours')::date, SUM(valor)
-        FROM public.pagos_suscripcion WHERE fecha_pago >= %s GROUP BY 1
+        f"""
+        SELECT (ps.fecha_pago - interval '5 hours')::date, SUM(ps.valor), SUM({sql_iva_suscripcion('ps')})
+        FROM public.pagos_suscripcion ps WHERE ps.fecha_pago >= %s GROUP BY 1
         """,
         (inicio,),
     )
-    ingresos_susc = _serie(fechas, cursor.fetchall())
+    filas = cursor.fetchall()
+    ingresos_susc = _serie(fechas, filas)
+    iva_susc = sum(float(f[2] or 0) for f in filas)
 
     ingresos = [
         {"fecha": a["fecha"], "valor": a["valor"] + b["valor"]}
@@ -491,13 +510,22 @@ def datos_metricas_globales(cursor, dias):
         "ingresos_por_parqueadero": por_parqueadero,
         "ingresos_por_cliente": por_cliente,
         "ingresos_por_fuente": [
-            {"nombre": "Reservas de clientes", "valor": periodo_clientes},
-            {"nombre": "Suscripciones de administradores", "valor": periodo_susc},
+            {"nombre": "Reservas de clientes", "valor": periodo_clientes,
+             "iva": iva_clientes, "neto": periodo_clientes - iva_clientes},
+            {"nombre": "Suscripciones de administradores", "valor": periodo_susc,
+             "iva": iva_susc, "neto": periodo_susc - iva_susc},
+        ],
+        "ingresos_por_dia_fuente": [
+            {"fecha": a["fecha"], "clientes": a["valor"], "admins": b["valor"]}
+            for a, b in zip(ingresos_clientes, ingresos_susc)
         ],
         "usuarios_por_rol": por_rol,
         "reservas_por_estado": por_estado,
         "totales": {
             "ingresos_periodo": periodo_clientes + periodo_susc,
+            "iva_periodo": iva_clientes + iva_susc,
+            "netos_periodo": periodo_clientes + periodo_susc - iva_clientes - iva_susc,
+            "iva_porcentaje": IVA_PORCENTAJE,
             "ingresos_historicos": hist_clientes + hist_susc,
             "parqueaderos": parqueaderos,
             "usuarios": sum(r["valor"] for r in por_rol),
@@ -534,7 +562,9 @@ def reporte_pdf(dias: int = Query(30, ge=7, le=90), yo=Depends(solo_superadmin))
 
     try:
         t = d["totales"]
-        fuente = {f["nombre"]: f["valor"] for f in d["ingresos_por_fuente"]}
+        fuente = {f["nombre"]: f for f in d["ingresos_por_fuente"]}
+        clientes = fuente.get("Reservas de clientes", {"valor": 0, "iva": 0, "neto": 0})
+        admins = fuente.get("Suscripciones de administradores", {"valor": 0, "iva": 0, "neto": 0})
         fechas = [x["fecha"] for x in d["ingresos_por_dia"]]
         graficas = [
             grafica_barras("Ganancias por cliente (top 10)", [c["nombre"] for c in d["ingresos_por_cliente"]],
@@ -542,16 +572,22 @@ def reporte_pdf(dias: int = Query(30, ge=7, le=90), yo=Depends(solo_superadmin))
             grafica_barras("Ingresos por parqueadero (top 10)", [p["nombre"] for p in d["ingresos_por_parqueadero"]],
                         [p["valor"] for p in d["ingresos_por_parqueadero"]], moneda=True, horizontal=True,
                         color="#16a34a"),
-            grafica_linea("Ingresos por dia", fechas, [x["valor"] for x in d["ingresos_por_dia"]], moneda=True),
+            grafica_barras("Clientes vs. Admins (ingresos netos sin IVA)",
+                        ["Clientes", "Admins"], [clientes["neto"], admins["neto"]], moneda=True,
+                        color="#7c3aed"),
+            grafica_linea("Ingresos por dia (IVA incluido)", fechas,
+                        [x["valor"] for x in d["ingresos_por_dia"]], moneda=True),
         ]
         pdf = generar_pdf(
             "Reporte global - Superadmin",
             f"Ultimos {dias} dias",
             [
-                ("Ingresos del periodo", cop(t["ingresos_periodo"])),
+                ("Ingresos del periodo (con IVA)", cop(t["ingresos_periodo"])),
+                (f"IVA del periodo ({IVA_PORCENTAJE}%)", cop(t["iva_periodo"])),
+                ("Clientes: total / IVA", f"{cop(clientes['valor'])} / {cop(clientes['iva'])}"),
+                ("Admins: total / IVA", f"{cop(admins['valor'])} / {cop(admins['iva'])}"),
+                ("Ingresos netos del periodo", cop(t["netos_periodo"])),
                 ("Ingresos historicos", cop(t["ingresos_historicos"])),
-                ("Reservas de clientes", cop(fuente.get("Reservas de clientes", 0))),
-                ("Suscripciones de administradores", cop(fuente.get("Suscripciones de administradores", 0))),
                 ("Parqueaderos", str(t["parqueaderos"])),
                 ("Usuarios", str(t["usuarios"])),
             ],

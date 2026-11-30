@@ -5,7 +5,10 @@ import traceback #Errores detallados
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware #Cross mecanismo de seguridad para solicitudes, permite usar back y front
 from fastapi.responses import JSONResponse #Respuestas http
-from app.routers import auth, parqueaderos, pagos, operador, admin, superadmin, facturas, usuarios
+from app.routers import (
+    auth, parqueaderos, pagos, operador, admin, superadmin, facturas, usuarios, recomendaciones,
+)
+from app.utils.migraciones import aplicar_migraciones
 
 #Creacion del fastAPI aplicacion principal
 app = FastAPI(
@@ -13,6 +16,11 @@ app = FastAPI(
     description="Backend del sistema de parqueaderos TRIA",
     version="1.0.0"
 )
+
+#Al arrancar se aplican las columnas nuevas (subtotal/iva). Si falla, el backend igual arranca.
+@app.on_event("startup")
+def al_arrancar():
+    aplicar_migraciones()
 
 #Manejo errores http, CORSMiddleware:seguridad backend para controlar que webs o aplicaciones se comunican con la api
 @app.middleware("http")
@@ -45,6 +53,7 @@ app.include_router(parqueaderos.router_reservas)
 app.include_router(pagos.router_pagos)
 app.include_router(facturas.router_facturas)
 app.include_router(usuarios.router_usuarios)
+app.include_router(recomendaciones.router_recomendaciones)
 app.include_router(operador.router_operador)
 app.include_router(admin.router_admin)
 app.include_router(superadmin.router_superadmin)

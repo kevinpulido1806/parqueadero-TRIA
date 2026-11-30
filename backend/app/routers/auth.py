@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 import pyotp
 import qrcode
@@ -15,24 +15,29 @@ from app.database import obtener_conexion
 from app.utils.correo import (
     enviar_codigo_verificacion, enviar_codigo_revinculacion, enviar_aviso_revinculacion,
 )
-from app.utils.seguridad import crear_token
+from app.utils.captcha import verificar_captcha
+from app.utils.seguridad import crear_token, normalizar_rol
 from app.utils.suscripciones import aplicar_mora
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
 
-#Datos del registro, nombre, correro, clave y rol
+#Datos del registro, nombre, correro, clave, rol y token del CAPTCHA
 class DatosRegistro(BaseModel):
-    nombre:str
+    nombre: str = Field(min_length=2, max_length=100)
     correo: EmailStr
     clave: str
-    rol: Optional[str] = "cliente"
+    rol: Optional[str] = "cliente"   # se ignora: el registro publico SIEMPRE crea clientes
+    captcha: Optional[str] = None
 
-#Datos del inicio de sesion, correo, clave y codigo
-# El codigo es opcional: sin codigo solo se validan correo y clave
+#Datos del inicio de sesion en 2 pasos:
+# Paso 1: correo + clave + captcha  -> devuelve requiere_codigo y un "desafio"
+# Paso 2: correo + clave + desafio + codigo TOTP -> devuelve el JWT
 class DatosInicioSesion(BaseModel):
     correo: EmailStr
     clave:str
     codigo: Optional[str] = None
+    captcha: Optional[str] = None
+    desafio: Optional[str] = None
 
 #Datos para verificar el correo / confirmar el autenticador: correo, clave y codigo
 class DatosConfirmacion(BaseModel):
@@ -83,6 +88,31 @@ INTENTOS_LOGIN = {}
 MAX_FALLOS_LOGIN = 5
 BLOQUEO_LOGIN = 600       # 10 minutos
 
+# Desafios del login: el paso 1 (CAPTCHA + clave) entrega un desafio de un solo uso que el paso 2
+# (codigo TOTP) debe presentar. Asi nadie se salta el CAPTCHA llamando directo al paso 2.
+DESAFIOS_LOGIN = {}
+VIGENCIA_DESAFIO = 300    # 5 minutos para escribir el codigo
+
+
+def _crear_desafio(id_usuario):
+    ahora = time.time()
+    if len(DESAFIOS_LOGIN) > 5000:
+        for k in [k for k, v in DESAFIOS_LOGIN.items() if v["expira"] < ahora]:
+            DESAFIOS_LOGIN.pop(k, None)
+    desafio = secrets.token_urlsafe(32)
+    DESAFIOS_LOGIN[desafio] = {"id_usuario": id_usuario, "expira": ahora + VIGENCIA_DESAFIO}
+    return desafio
+
+
+def _desafio_valido(desafio, id_usuario):
+    registro = DESAFIOS_LOGIN.get(desafio or "")
+    if not registro:
+        return False
+    if registro["expira"] < time.time():
+        DESAFIOS_LOGIN.pop(desafio, None)
+        return False
+    return registro["id_usuario"] == id_usuario
+
 
 def _login_bloqueado(llave):
     registro = INTENTOS_LOGIN.get(llave)
@@ -118,6 +148,12 @@ def _hash_codigo(codigo):
 # REGISTRAR USUARIO (paso 1: enviar codigo al correo, todavia no se guarda nada)
 @router.post("/registrar")
 def registrar(datos: DatosRegistro):
+
+    # 1) CAPTCHA validado en el backend (HTTP 400 si falla o viene vacio)
+    verificar_captcha(datos.captcha)
+
+    if len(datos.clave) < 8:
+        raise HTTPException(status_code=400, detail="La contraseña debe tener minimo 8 caracteres")
 
     conexion = obtener_conexion()
 
@@ -167,7 +203,7 @@ def registrar(datos: DatosRegistro):
     codigo = f"{secrets.randbelow(1000000):06d}"
 
     PENDIENTES[llave] = {
-        "nombre": datos.nombre,
+        "nombre": datos.nombre.strip(),
         "clave_hash": bcrypt.hashpw(
             datos.clave.encode("utf-8"), bcrypt.gensalt()
         ).decode("utf-8"),
@@ -368,7 +404,7 @@ def confirmar_autenticador(datos: DatosConfirmacion):
     }
 
 
-# INICIAR SESION
+# INICIAR SESION (2 pasos)
 @router.post("/login")
 def iniciar_sesion(datos: DatosInicioSesion):
 
@@ -378,6 +414,12 @@ def iniciar_sesion(datos: DatosInicioSesion):
             status_code=429,
             detail="Demasiados intentos fallidos. Espera 10 minutos e intenta de nuevo"
         )
+
+    codigo = (datos.codigo or "").strip()
+
+    # Paso 1: el CAPTCHA se valida ANTES de mirar la contraseña
+    if not codigo:
+        verificar_captcha(datos.captcha)
 
     conexion = obtener_conexion()
 
@@ -396,7 +438,8 @@ def iniciar_sesion(datos: DatosInicioSesion):
             """
             SELECT id_usuario, id_microsoft, nombre, correo,
             rol, puntos_fidelidad, contador_cancelaciones,
-            contrasena, secreto_2fa, "2fa_activo", activo
+            contrasena, secreto_2fa, "2fa_activo", activo,
+            COALESCE(desactivado_por_mora, FALSE)
             FROM public.usuarios
             WHERE lower(correo) = lower(%s)
             """,
@@ -416,38 +459,54 @@ def iniciar_sesion(datos: DatosInicioSesion):
 
         if not clave_correcta:
             _fallar_login(llave_login, 401, "Correo o contraseña incorrectos")
-        if usuario[10] is False:
+
+        rol = normalizar_rol(usuario[4])
+        # El administrador desactivado SOLO por mora puede entrar, pero unicamente para pagar
+        en_mora = usuario[10] is False and bool(usuario[11]) and rol == "administrador"
+        if usuario[10] is False and not en_mora:
             raise HTTPException(
                 status_code=403,
                 detail="Tu cuenta esta desactivada. Habla con el administrador"
             )
-        codigo = (datos.codigo or "").strip()
 
-        # Paso 1 (sin codigo): solo se validaron correo y clave.
+        # Paso 1 (sin codigo): CAPTCHA y clave correctos -> se pide el codigo TOTP
         if not codigo:
+            desafio = _crear_desafio(usuario[0])
             # Cuentas antiguas con el autenticador sin vincular: se entrega el QR.
-            # Las cuentas nuevas ya se crean con el autenticador vinculado.
             if not usuario[9]:
                 return {
                     "requiere_qr": True,
+                    "requiere_codigo": True,
+                    "desafio": desafio,
                     "qr": generar_qr(usuario[8], usuario[3]),
                     "mensaje": "Escanea el QR con Microsoft Authenticator y escribe el codigo"
                 }
             # Ya vinculado: nunca se vuelve a mostrar el QR.
             return {
                 "requiere_codigo": True,
+                "desafio": desafio,
                 "mensaje": "Escribe el codigo de Microsoft Authenticator"
             }
 
-        # Paso 2 (con codigo): comprobar codigo de Microsoft Authenticator
+        # Paso 2 (con codigo): debe traer el desafio del paso 1 (asi el CAPTCHA no se puede saltar)
+        if not _desafio_valido(datos.desafio, usuario[0]):
+            raise HTTPException(
+                status_code=401,
+                detail="Tu verificacion vencio. Vuelve a iniciar sesion y resuelve el CAPTCHA"
+            )
+
+        if not codigo.isdigit() or len(codigo) != 6:
+            _fallar_login(llave_login, 401, "El codigo debe tener 6 digitos")
+
+        # Comprobar codigo de Microsoft Authenticator
         autenticador = pyotp.TOTP(usuario[8])
 
-        # valid_window=0: solo vale el codigo del periodo actual (30 s)
+        # valid_window=0: solo vale el codigo del periodo actual (30 s); uno expirado se rechaza
         if not autenticador.verify(codigo, valid_window=0):
             _fallar_login(llave_login, 401, "Codigo de autenticacion incorrecto")
-        
-        # Se crea el token antes de gastar el codigo, por si falta configurar JWT_SECRET        
-        token = crear_token(usuario[0], usuario[4])
+
+        # Se crea el token antes de gastar el codigo, por si falta configurar JWT_SECRET
+        token = crear_token(usuario[0], rol)
         # Un mismo codigo no se puede usar dos veces dentro de su periodo
         periodo = int(time.time() // 30)
 
@@ -459,6 +518,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
 
         ULTIMO_CODIGO_USADO[usuario[0]] = periodo
         INTENTOS_LOGIN.pop(llave_login, None)   # inicio de sesion correcto: se borran los fallos
+        DESAFIOS_LOGIN.pop(datos.desafio, None)  # el desafio es de un solo uso
 
         # Cuentas antiguas: primer inicio de sesion correcto, se marca como vinculado
         if not usuario[9]:
@@ -475,9 +535,10 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 "id_microsoft": usuario[1],
                 "nombre": usuario[2],
                 "correo": usuario[3],
-                "rol": usuario[4],
+                "rol": rol,
                 "puntos_fidelidad": usuario[5],
-                "contador_cancelaciones": usuario[6]
+                "contador_cancelaciones": usuario[6],
+                "en_mora": en_mora,
             }
         }
 

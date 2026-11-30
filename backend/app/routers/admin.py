@@ -5,18 +5,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, EmailStr, Field
 
 from app.routers.parqueaderos import (
-    ZONA, DESFASE, HORA, SQL_OCUPADOS_AHORA, _ahora_utc, _conectar, _hhmm,
+    ZONA, DESFASE, HORA, SQL_OCUPADOS_AHORA, _a_local, _ahora_utc, _conectar, _hhmm, params_ocupados,
 )
-from app.utils.config import ESTADOS_PAGADAS
+from app.utils.config import (
+    DIAS_SUSCRIPCION, ESTADOS_PAGADAS, IVA_PORCENTAJE, VALOR_SUSCRIPCION, desglose_iva, sql_iva,
+)
+from app.utils import esquema
 from app.utils.reportes import (
     cop, generar_pdf, grafica_barras, grafica_linea, grafica_ocupacion,
 )
 from app.utils.seguridad import requiere_rol
+from app.utils.suscripciones import ahora_utc
 from app.utils.tarifas import tarifas_json
 from app.utils.usuarios import crear_usuario
 
 router_admin = APIRouter(prefix="/admin", tags=["Administrador"])
 solo_admin = requiere_rol("administrador")
+admin_incluso_en_mora = requiere_rol("administrador", permitir_mora=True)
 
 
 class TarifaTipo(BaseModel):
@@ -54,7 +59,7 @@ class CambiosOperador(BaseModel):
     id_parqueadero: Optional[int] = None
 
 
-# ---------------------------------------------------------------- utilidades
+#utilidades
 
 def _validar_horario(datos):
     _validar_tarifas(datos)
@@ -185,7 +190,7 @@ def mis_parqueaderos(admin=Depends(solo_admin)):
             GROUP BY p.id_parqueadero, e.tipo_vehiculo
             ORDER BY p.id_parqueadero
             """,
-            (ahora, ahora, admin["id_usuario"]),
+            (*params_ocupados(ahora), admin["id_usuario"]),
         )
         filas = cursor.fetchall()
     except Exception as error:
@@ -381,7 +386,7 @@ def cambiar_operador(id_operador: int, cambios: CambiosOperador, admin=Depends(s
 
 def datos_metricas(cursor, ids, dias):
     """Todo lo que muestran las metricas y el PDF del admin. Ingresos = cargos de reserva
-    ($2.000) + cobros de salida (incluye ocasionales)."""
+    ($2.000 + IVA) + cobros de salida (incluye ocasionales). Se separa el IVA recaudado."""
     fechas, inicio = _dias(dias)
     ahora = _ahora_utc()
 
@@ -395,7 +400,7 @@ def datos_metricas(cursor, ids, dias):
         WHERE p.id_parqueadero = ANY(%s)
         GROUP BY p.nombre, e.tipo_vehiculo ORDER BY p.nombre
         """,
-        (ahora, ahora, ids),
+        (*params_ocupados(ahora), ids),
     )
     ocupacion = {}
     for f in cursor.fetchall():
@@ -404,21 +409,24 @@ def datos_metricas(cursor, ids, dias):
         o["ocupados"] += f[3]
 
     cursor.execute(
-        """
-        SELECT (fecha_pago - interval '5 hours')::date,
-            SUM(valor),
-            SUM(valor) FILTER (WHERE COALESCE(origen, 'reserva') = 'reserva'),
-            SUM(valor) FILTER (WHERE origen = 'salida')
-        FROM public.pagos
-        WHERE id_parqueadero = ANY(%s) AND estado_pago = 'aprobado' AND fecha_pago >= %s
+        f"""
+        SELECT (pg.fecha_pago - interval '5 hours')::date,
+            SUM(pg.valor),
+            SUM(pg.valor) FILTER (WHERE COALESCE(pg.origen, 'reserva') = 'reserva'),
+            SUM(pg.valor) FILTER (WHERE pg.origen = 'salida'),
+            SUM({sql_iva('pg')})
+        FROM public.pagos pg
+        WHERE pg.id_parqueadero = ANY(%s) AND pg.estado_pago = 'aprobado' AND pg.fecha_pago >= %s
         GROUP BY 1
         """,
         (ids, inicio),
     )
     filas_ingresos = cursor.fetchall()
     ingresos = _serie(fechas, filas_ingresos, 1)
+    iva_por_dia = _serie(fechas, filas_ingresos, 4)
     ingresos_reservas = sum(float(f[2] or 0) for f in filas_ingresos)
     ingresos_parqueo = sum(float(f[3] or 0) for f in filas_ingresos)
+    iva_recaudado = sum(float(f[4] or 0) for f in filas_ingresos)
 
     cursor.execute(
         """
@@ -454,20 +462,33 @@ def datos_metricas(cursor, ids, dias):
     horas = {f[0]: f[1] for f in cursor.fetchall()}
     por_hora = [{"hora": f"{h:02d}:00", "valor": horas.get(h, 0)} for h in range(24)]
 
+    total_ingresos = sum(d["valor"] for d in ingresos)
     return {
         "ocupacion": list(ocupacion.values()),
         "ingresos_por_dia": ingresos,
+        "iva_por_dia": iva_por_dia,
         "reservas_por_dia": reservas,
         "vehiculos_por_dia": vehiculos,
         "por_hora": por_hora,
         "totales": {
-            "ingresos": sum(d["valor"] for d in ingresos),
+            "ingresos": total_ingresos,
+            "ingresos_netos": total_ingresos - iva_recaudado,
+            "iva_recaudado": iva_recaudado,
+            "iva_porcentaje": IVA_PORCENTAJE,
             "ingresos_reservas": ingresos_reservas,
             "ingresos_parqueo": ingresos_parqueo,
             "reservas": sum(d["valor"] for d in reservas),
             "vehiculos": sum(d["valor"] for d in vehiculos),
         },
     }
+
+
+METRICAS_VACIAS = {
+    "ocupacion": [], "ingresos_por_dia": [], "iva_por_dia": [], "reservas_por_dia": [],
+    "vehiculos_por_dia": [], "por_hora": [],
+    "totales": {"ingresos": 0, "ingresos_netos": 0, "iva_recaudado": 0, "iva_porcentaje": IVA_PORCENTAJE,
+                "ingresos_reservas": 0, "ingresos_parqueo": 0, "reservas": 0, "vehiculos": 0},
+}
 
 
 def _ids_permitidos(cursor, admin, id_parqueadero):
@@ -489,10 +510,7 @@ def metricas(dias: int = Query(30, ge=7, le=90), id_parqueadero: Optional[int] =
     try:
         ids = _ids_permitidos(cursor, admin, id_parqueadero)
         if not ids:
-            return {"ocupacion": [], "ingresos_por_dia": [], "reservas_por_dia": [],
-                    "vehiculos_por_dia": [], "por_hora": [],
-                    "totales": {"ingresos": 0, "ingresos_reservas": 0, "ingresos_parqueo": 0,
-                                "reservas": 0, "vehiculos": 0}}
+            return METRICAS_VACIAS
         return datos_metricas(cursor, ids, dias)
     except HTTPException:
         raise
@@ -533,7 +551,10 @@ def reporte_pdf(dias: int = Query(30, ge=7, le=90), id_parqueadero: Optional[int
         fechas = [x["fecha"] for x in d["ingresos_por_dia"]]
         graficas = [
             grafica_ocupacion("Ocupacion actual por parqueadero", d["ocupacion"]),
-            grafica_linea("Ingresos por dia", fechas, [x["valor"] for x in d["ingresos_por_dia"]], moneda=True),
+            grafica_linea("Ingresos por dia (IVA incluido)", fechas,
+                        [x["valor"] for x in d["ingresos_por_dia"]], moneda=True),
+            grafica_linea(f"IVA recaudado por dia ({IVA_PORCENTAJE}%)", fechas,
+                        [x["valor"] for x in d["iva_por_dia"]], moneda=True, color="#7c3aed"),
             grafica_barras("Reservas por dia", [f[5:] for f in fechas],
                         [x["valor"] for x in d["reservas_por_dia"]], color="#16a34a"),
             grafica_barras("Horas pico (reservas por hora de llegada)",
@@ -544,7 +565,9 @@ def reporte_pdf(dias: int = Query(30, ge=7, le=90), id_parqueadero: Optional[int
             f"Reporte del administrador - {nombre or 'todos mis parqueaderos'}",
             f"Ultimos {dias} dias",
             [
-                ("Ingresos totales", cop(t["ingresos"])),
+                ("Ingresos totales (con IVA)", cop(t["ingresos"])),
+                ("Ingresos netos (sin IVA)", cop(t["ingresos_netos"])),
+                (f"IVA recaudado ({IVA_PORCENTAJE}%)", cop(t["iva_recaudado"])),
                 ("Cargos de reserva", cop(t["ingresos_reservas"])),
                 ("Cobros de parqueo", cop(t["ingresos_parqueo"])),
                 ("Reservas pagadas", str(int(t["reservas"]))),
@@ -561,3 +584,144 @@ def reporte_pdf(dias: int = Query(30, ge=7, le=90), id_parqueadero: Optional[int
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="reporte-tria-{dias}-dias.pdf"'},
     )
+
+# ------------------------------------------------------------- suscripcion (CU-20)
+
+def _iso(valor):
+    return _a_local(valor).isoformat(timespec="minutes") if valor else None
+
+
+def _estado_suscripcion(cursor, id_admin):
+    cursor.execute(
+        """
+        SELECT s.valor_mensual, s.fecha_pago, s.vence, NULL,
+            u.activo, COALESCE(u.desactivado_por_mora, FALSE)
+        FROM public.usuarios u
+        LEFT JOIN public.suscripciones s ON s.id_usuario = u.id_usuario
+        WHERE u.id_usuario = %s
+        """,
+        (id_admin,),
+    )
+    f = cursor.fetchone()
+    valor = int(f[0]) if f and f[0] is not None else VALOR_SUSCRIPCION
+    subtotal, iva, total = desglose_iva(valor)
+    vence = f[2] if f else None
+    ahora = ahora_utc()
+    en_mora = bool(f and (f[5] or (vence and vence < ahora)))
+    dias_restantes = (vence - ahora).days if vence and vence >= ahora else 0
+
+    columnas = "subtotal, iva" if esquema.COLUMNAS["suscripcion_iva"] else "NULL, NULL"
+    cursor.execute(
+        f"""
+        SELECT fecha_pago, valor, {columnas}, metodo_pago
+        FROM public.pagos_suscripcion WHERE id_usuario = %s
+        ORDER BY fecha_pago DESC LIMIT 12
+        """,
+        (id_admin,),
+    )
+    historial = []
+    for p in cursor.fetchall():
+        sub = int(p[2]) if p[2] is not None else int(p[1])
+        iva_p = int(p[3]) if p[3] is not None else 0
+        historial.append({"fecha": _iso(p[0]), "subtotal": sub, "iva": iva_p, "total": int(p[1]), "metodo": p[4]})
+
+    return {
+        "estado": "en_mora" if en_mora else ("al_dia" if f and f[1] else "sin_pago"),
+        "en_mora": en_mora,
+        "cuenta_activa": bool(f and f[4]),
+        "valor_mensual": subtotal,
+        "iva_porcentaje": IVA_PORCENTAJE,
+        "iva": iva,
+        "total": total,
+        "ultimo_pago": _iso(f[1]) if f else None,
+        "vence": _iso(vence),
+        "dias_restantes": dias_restantes,
+        "dias_por_pago": DIAS_SUSCRIPCION,
+        "historial": historial,
+    }
+
+
+@router_admin.get("/suscripcion")
+def mi_suscripcion(admin=Depends(admin_incluso_en_mora)):
+    conexion = _conectar()
+    cursor = conexion.cursor()
+    try:
+        return _estado_suscripcion(cursor, admin["id_usuario"])
+    except Exception as error:
+        print("Error al consultar la suscripcion:", error)
+        raise HTTPException(status_code=500, detail="No se pudo cargar tu suscripcion")
+    finally:
+        cursor.close()
+        conexion.close()
+
+
+@router_admin.post("/suscripcion/pagar")
+def pagar_suscripcion(admin=Depends(admin_incluso_en_mora)):
+    """Crea el Checkout Pro de la mensualidad (base + IVA 19%). Se abre en una pestaña nueva."""
+    from app.routers.pagos import crear_preferencia, referencia_suscripcion
+
+    if not esquema.COLUMNAS["ultima_referencia"]:
+        raise HTTPException(
+            status_code=500,
+            detail="Falta actualizar la base de datos (docs/migracion_iva_ia.sql). Avisa al equipo de desarrollo",
+        )
+    conexion = _conectar()
+    cursor = conexion.cursor()
+    try:
+        estado = _estado_suscripcion(cursor, admin["id_usuario"])
+        referencia = referencia_suscripcion(admin["id_usuario"], estado["total"])
+        enlace = crear_preferencia(
+            f"Suscripcion mensual TRIA (incluye IVA {IVA_PORCENTAJE}%)", estado["total"], referencia,
+            "/admin?suscripcion=resultado", f"susc-{admin['id_usuario']}",
+        )
+        cursor.execute(
+            """
+            INSERT INTO public.suscripciones (id_usuario, valor_mensual, ultima_referencia)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (id_usuario) DO UPDATE SET ultima_referencia = EXCLUDED.ultima_referencia
+            """,
+            (admin["id_usuario"], estado["valor_mensual"], referencia),
+        )
+        conexion.commit()
+    except HTTPException:
+        conexion.rollback()
+        raise
+    except Exception as error:
+        conexion.rollback()
+        print("Error al iniciar el pago de la suscripcion:", error)
+        raise HTTPException(status_code=500, detail="No se pudo iniciar el pago")
+    finally:
+        cursor.close()
+        conexion.close()
+    return {"init_point": enlace, "subtotal": estado["valor_mensual"], "iva": estado["iva"], "total": estado["total"]}
+
+
+@router_admin.post("/suscripcion/verificar")
+def verificar_suscripcion(payment_id: Optional[str] = Query(default=None), admin=Depends(admin_incluso_en_mora)):
+    """Respaldo del webhook: consulta a Mercado Pago el ultimo pago de la mensualidad."""
+    from app.routers.pagos import buscar_pagos_mp, resultado_busqueda
+
+    if not esquema.COLUMNAS["ultima_referencia"]:
+        return {"pagada": False, "motivo": "Falta actualizar la base de datos (docs/migracion_iva_ia.sql)"}
+    conexion = _conectar()
+    cursor = conexion.cursor()
+    try:
+        cursor.execute("SELECT ultima_referencia FROM public.suscripciones WHERE id_usuario = %s",
+                    (admin["id_usuario"],))
+        fila = cursor.fetchone()
+    finally:
+        cursor.close()
+        conexion.close()
+
+    if not fila or not fila[0]:
+        return {"pagada": False, "motivo": "Todavia no has iniciado un pago de la mensualidad"}
+    resultado = resultado_busqueda(buscar_pagos_mp(fila[0], payment_id))
+
+    conexion = _conectar()
+    cursor = conexion.cursor()
+    try:
+        resultado["suscripcion"] = _estado_suscripcion(cursor, admin["id_usuario"])
+    finally:
+        cursor.close()
+        conexion.close()
+    return resultado

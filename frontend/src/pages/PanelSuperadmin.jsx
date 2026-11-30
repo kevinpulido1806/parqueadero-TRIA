@@ -8,7 +8,7 @@ import { campo, boton } from '../components/estilos'
 import { obtenerSesion } from '../services/api'
 import {
   obtenerUsuarios, crearAdmin, cambiarEstadoUsuario, eliminarUsuario,
-  obtenerAdministradores, cambiarValorSuscripcion,
+  obtenerAdministradores, cambiarValorSuscripcion, registrarPagoAdmin,
   obtenerClientes, obtenerPagos, obtenerMetricasGlobales, descargarReporteGlobal,
 } from '../services/superadmin'
 import { formatoCOP } from '../utils/reservas'
@@ -103,7 +103,7 @@ function TabUsuarios({ miId }) {
         <form onSubmit={crear} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <input className={campo} placeholder="Nombre completo" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required />
           <input className={campo} type="email" placeholder="Correo" value={f.correo} onChange={(e) => setF({ ...f, correo: e.target.value })} required />
-          <input className={campo} placeholder="Clave temporal (mín. 8)" minLength={8} autoComplete="off"
+          <input className={campo} placeholder="Clave (mín. 8)" minLength={8} autoComplete="off"
             value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} required />
           <select className={campo} value={f.rol} onChange={(e) => setF({ ...f, rol: e.target.value })} aria-label="Rol de la cuenta nueva">
             <option value="administrador">Administrador de parqueadero</option>
@@ -247,13 +247,28 @@ function TabAdministradores() {
     }
   }
 
+  const pagoManual = async (a) => {
+    if (!window.confirm(`¿Registrar el pago manual de ${a.nombre} por ${formatoCOP(a.total_con_iva ?? a.valor_mensual)} (IVA incluido)?`)) return
+    setError(''); setAviso(''); setGuardando(`pago-${a.id}`)
+    try {
+      const r = await registrarPagoAdmin(a.id)
+      setAviso(r.mensaje || 'Pago registrado')
+      await cargar()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setGuardando(null)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <Avisos aviso={aviso} error={error} onCerrar={() => { setAviso(''); setError('') }} />
       <section className="bg-white p-6 rounded-xl shadow">
         <h2 className="text-xl font-bold mb-1">Administradores y suscripciones</h2>
         <p className="text-sm text-gray-500 mb-4">
-          Si un administrador entra en mora, su cuenta y sus parqueaderos se desactivan automáticamente.
+          El valor mensual es SIN IVA: el administrador paga base + IVA 19% por Mercado Pago. Si entra en mora, su
+          cuenta y sus parqueaderos se desactivan automáticamente.
         </p>
         {cargando ? <p className="text-gray-500">Cargando...</p> : admins.length === 0 ? (
           <p className="text-gray-500">Aún no hay administradores.</p>
@@ -292,7 +307,9 @@ function TabAdministradores() {
                             </button>
                           )}
                         </div>
-                        <p className="text-xs text-gray-400">{a.valor_mensual != null ? formatoCOP(a.valor_mensual) : ''}</p>
+                        <p className="text-xs text-gray-400">
+                          {a.valor_mensual != null ? `${formatoCOP(a.valor_mensual)} + IVA = ${formatoCOP(a.total_con_iva ?? a.valor_mensual)}` : ''}
+                        </p>
                       </td>
                       <td className="pr-4 whitespace-nowrap">{fechaHora(a.ultimo_pago)}</td>
                       <td className="pr-4 whitespace-nowrap">{fechaHora(a.vence)}</td>
@@ -301,9 +318,15 @@ function TabAdministradores() {
                         <Estado activo={a.activo} texto={a.activo ? 'Activa' : a.desactivado_por_mora ? 'Desactivada por mora' : 'Desactivada'} />
                       </td>
                       <td className="text-right">
-                        <button onClick={() => alternar(a)} className="text-blue-700 hover:underline">
-                          {a.activo ? 'Desactivar' : 'Reactivar'}
-                        </button>
+                        <div className="flex flex-col items-end gap-1">
+                          <button onClick={() => alternar(a)} className="text-blue-700 hover:underline">
+                            {a.activo ? 'Desactivar' : 'Reactivar'}
+                          </button>
+                          <button onClick={() => pagoManual(a)} disabled={guardando === `pago-${a.id}`}
+                            className="text-xs text-green-700 hover:underline disabled:opacity-50">
+                            {guardando === `pago-${a.id}` ? 'Registrando...' : 'Registrar pago manual'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -447,11 +470,35 @@ function TabMetricas() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Dato titulo="Ingresos del periodo" valor={formatoCOP(datos.totales.ingresos_periodo)} />
+            <Dato titulo="Ingresos del periodo (con IVA)" valor={formatoCOP(datos.totales.ingresos_periodo)} />
+            <Dato titulo={`IVA del periodo (${datos.totales.iva_porcentaje ?? 19}%)`} valor={formatoCOP(datos.totales.iva_periodo ?? 0)} />
+            <Dato titulo="Ingresos netos del periodo" valor={formatoCOP(datos.totales.netos_periodo ?? datos.totales.ingresos_periodo)} />
             <Dato titulo="Ingresos históricos" valor={formatoCOP(datos.totales.ingresos_historicos)} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Dato titulo="Usuarios" valor={datos.totales.usuarios} />
             <Dato titulo="Parqueaderos" valor={datos.totales.parqueaderos} />
           </div>
+          {datos.ingresos_por_fuente && (
+            <section className="bg-white p-5 rounded-xl shadow overflow-x-auto">
+              <h3 className="font-bold text-gray-900 mb-3">Clientes vs. Administradores (IVA discriminado)</h3>
+              <table className="w-full text-left text-sm">
+                <thead className="text-gray-500 border-b">
+                  <tr><th className="py-2 pr-4">Fuente</th><th className="pr-4 text-right">Neto (sin IVA)</th><th className="pr-4 text-right">IVA</th><th className="text-right">Total</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {datos.ingresos_por_fuente.map((f) => (
+                    <tr key={f.nombre}>
+                      <td className="py-3 pr-4 font-medium">{f.nombre}</td>
+                      <td className="pr-4 text-right">{formatoCOP(f.neto ?? f.valor)}</td>
+                      <td className="pr-4 text-right">{formatoCOP(f.iva ?? 0)}</td>
+                      <td className="text-right font-bold text-blue-700">{formatoCOP(f.valor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           <div className="grid gap-6 lg:grid-cols-2">
             <Tarjeta titulo="Ganancias por clientes (top 10)"><Ranking datos={datos.ingresos_por_cliente} moneda nombre="Ganancias" /></Tarjeta>
             <Tarjeta titulo="Ganancias por parqueaderos (top 10)"><Ranking datos={datos.ingresos_por_parqueadero} moneda nombre="Ganancias" /></Tarjeta>

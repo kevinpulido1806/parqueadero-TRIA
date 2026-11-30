@@ -15,3 +15,6 @@ export const cambiarValorSuscripcion = (id, valorMensual) =>
 export const obtenerMetricasGlobales = (dias) => llamar(`/superadmin/metricas?dias=${dias}`, {}, 'No se pudieron cargar las métricas')
 export const descargarReporteGlobal = (dias) =>
   descargar(`/superadmin/reporte-pdf?dias=${dias}`, `reporte-global-tria-${dias}-dias.pdf`, 'No se pudo generar el reporte')
+// Pago manual de la mensualidad (transferencia): registra base + IVA y reactiva si estaba en mora
+export const registrarPagoAdmin = (id) =>
+  enviar(`/superadmin/administradores/${id}/registrar-pago`, 'POST', undefined, 'No se pudo registrar el pago')

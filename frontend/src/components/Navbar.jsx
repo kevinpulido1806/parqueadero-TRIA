@@ -6,6 +6,7 @@ const ENLACES = {
   cliente: [
     { a: '/app/mapa', t: 'Mapa' },
     { a: '/app/historial', t: 'Historial' },
+    { a: '/app/perfil', t: 'Mi perfil' },
   ],
 }
 
@@ -16,9 +17,10 @@ export default function Navbar() {
   const rol = normalizarRol(usuario?.rol)
   const enlaces = ENLACES[rol] || []
 
+  // CU-04: se borra el JWT y se reemplaza la ruta para que "Atrás" no vuelva al panel
   const salir = () => {
     cerrarSesion()
-    navigate('/login')
+    navigate('/login', { replace: true })
   }
 
   return (

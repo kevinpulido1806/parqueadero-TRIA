@@ -6,6 +6,7 @@ import Verificar2FA from './pages/Verificar2FA'
 import RevincularAuth from './pages/RevincularAuth'
 import ClienteDashboard from './pages/ClienteDashboard'
 import HistorialReservas from './pages/HistorialReservas'
+import Perfil from './pages/Perfil'
 import PanelOperador from './pages/PanelOperador'
 import PanelAdmin from './pages/PanelAdmin'
 import PanelSuperadmin from './pages/PanelSuperadmin'
@@ -47,11 +48,15 @@ function Pantallas() {
           element={<RutaProtegida roles={[ROLES.CLIENTE]}><HistorialReservas /></RutaProtegida>}
         />
         <Route
+          path="/app/perfil"
+          element={<RutaProtegida roles={[ROLES.CLIENTE]}><Perfil /></RutaProtegida>}
+        />
+        <Route
           path="/pago/resultado"
           element={<RutaProtegida roles={[ROLES.CLIENTE]}><PagoResultado /></RutaProtegida>}
         />
 
-        {/* Personal */}
+        {/* Personal (el admin vuelve de pagar su suscripción a /admin?suscripcion=resultado) */}
         <Route
           path="/operador"
           element={<RutaProtegida roles={[ROLES.OPERADOR]}><PanelOperador /></RutaProtegida>}
