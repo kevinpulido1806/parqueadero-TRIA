@@ -67,12 +67,11 @@ parqueadero-TRIA/
 
 ## 4. Estado Actual del Proyecto por Fases
 
-- **Estado del Arte (95%):** Diagnóstico frente a parqueaderos tradicionales y apps cerradas (Apparka/Parking), definiendo una plataforma web abierta sin hardware propietario y con recomendación inteligente basada en hábitos de usuario.
-- **Diseño (95%):** Arquitectura desacoplada SPA + API REST, modelo relacional en Supabase y topología productiva 24/7 en AWS (Amplify + CloudFront + EC2).
+- **Estado del Arte (100%):** Diagnóstico frente a parqueaderos tradicionales y apps cerradas (Apparka/Parking), definiendo una plataforma web abierta y con recomendación inteligente basada en hábitos de usuario.
+- **Diseño (100%):** Arquitectura desacoplada SPA + API REST, modelo relacional en Supabase y topología productiva 24/7 en AWS (Amplify + CloudFront + EC2).
 - **Implementación (95%):**
-  - *Operativo en producción (Flujo Cliente):* Registro, login con **Microsoft Authenticator (2FA)**, mapa interactivo con **Leaflet/OpenStreetMap**, creación de reservas, integración con **Mercado Pago (Checkout Pro)** y envío de notificaciones por correo.
-  - *En cierre para entrega final (Rama `dev`):* Validación **CAPTCHA**, cálculo discriminado de **IVA (19%)**, cobro previo de **$2.000 COP + IVA** en reservas, liquidación automática por tope en salida, paneles de *Operador*, *Administrador* y *Superadmin*, reportes PDF con gráficos y motor de recomendación **IA**.
-- **Pruebas QA (85%):** Validación funcional, seguridad 2FA/RBAC y pruebas automatizadas en Postman sobre rama `testing` (ver detalles en `docs/casos_de_prueba.md`).
+  - *Implementado en código (`dev` $\rightarrow$ `testing`):* Los 24 Casos de Uso operativos: registro y login con validación **CAPTCHA**, doble factor con **Microsoft Authenticator (2FA)** y revinculación segura, revocación real de sesión (`token_version`), control RBAC estricto de 4 roles, mapa interactivo **Leaflet/OpenStreetMap**, motor de recomendación **IA**, reservas con ventana protegida (`-15 min` a `+20 min`), cobro previo de **$2.000 COP + IVA (19%)**, liquidación automática por tope en salida con recibo PDF, paneles de *Operador*, *Administrador* y *Superadmin*, suscripciones mensuales SaaS y reportes PDF con gráficos.
+- **Pruebas QA (85%):** Ejecución de la matriz de 23 Casos de Prueba (`CP-01` a `CP-23`) y colección Postman sobre rama `testing` previo a despliegue final en `main`.
 
 ---
 
@@ -99,38 +98,38 @@ parqueadero-TRIA/
 ## 6. Catálogo de Casos de Uso del Sistema (24 CU)
 
 ### Módulo 1: Autenticación, Seguridad (CAPTCHA + 2FA) y Gobernanza de Usuarios
-- **CU-01:** Registrar cuenta pública de **Cliente** con validación **CAPTCHA** anti-bots *(En ajuste CAPTCHA)*.
-- **CU-02:** Vincular y revincular doble factor de autenticación (2FA) con código QR en **Microsoft Authenticator** sin bloqueo permanente *(En ajuste)*.
-- **CU-03:** Iniciar sesión validando **CAPTCHA**, credenciales y token TOTP de 6 dígitos con enrutamiento estricto por rol (`Cliente`, `Operador`, `Admin`, `Superadmin`) *(En ajuste RBAC)*.
-- **CU-04:** Cerrar sesión de forma segura invalidando el token JWT activo en el navegador *(Implementado)*.
-- **CU-05:** Gestionar perfil de usuario, vehículos asociados (placas) y consultar **puntos de fidelidad** *(En desarrollo)*.
+- **CU-01:** Registrar cuenta pública de **Cliente** con validación **CAPTCHA** anti-bots *(Implementado)*.
+- **CU-02:** Vincular y revincular doble factor de autenticación (2FA) con código QR en **Microsoft Authenticator** sin bloqueo permanente *(Implementado)*.
+- **CU-03:** Iniciar sesión validando **CAPTCHA**, credenciales y token TOTP de 6 dígitos con enrutamiento estricto por rol (`Cliente`, `Operador`, `Admin`, `Superadmin`) *(Implementado)*.
+- **CU-04:** Cerrar sesión de forma segura invalidando el token JWT activo en servidor (`token_version`) y en el navegador *(Implementado)*.
+- **CU-05:** Gestionar perfil de usuario, vehículos asociados (placas) y consultar **puntos de fidelidad** *(Implementado)*.
 
 ### Módulo 2: Mapa Interactivo, Inteligencia Artificial y Reservas del Cliente
 - **CU-06:** Explorar parqueaderos georreferenciados en mapa interactivo Leaflet/OpenStreetMap y visualizar tarjeta de reservas recientes *(Implementado)*.
-- **CU-07:** Consultar detalle, tarifas base (por minuto y tarifa plena), proyección de **IVA (19%)** y cupos disponibles en tiempo real *(En ajuste)*.
-- **CU-08:** Recibir recomendaciones inteligentes de parqueaderos generadas por el **Motor de IA** según hábitos de frecuencia, horarios habituales y disponibilidad *(En desarrollo - IA)*.
-- **CU-09:** Crear reserva seleccionando únicamente fecha, placa y **hora de llegada**, pagando previamente **$2.000 COP + IVA (19%)** y bloqueando el cupo desde **15 minutos antes** hasta **20 minutos después** *(En desarrollo)*.
-- **CU-10:** Consultar historial de reservas y pagos con filtro por fecha y descarga de factura PDF *(En desarrollo)*.
-- **CU-11:** Cancelar reserva activa antes de la hora programada y liberar cupo *(En desarrollo)*.
+- **CU-07:** Consultar detalle, tarifas base (por minuto y tarifa plena), proyección de **IVA (19%)** y cupos disponibles en tiempo real *(Implementado)*.
+- **CU-08:** Recibir recomendaciones inteligentes de parqueaderos generadas por el **Motor de IA** según hábitos de frecuencia, horarios habituales y disponibilidad *(Implementado)*.
+- **CU-09:** Crear reserva seleccionando únicamente fecha, placa y **hora de llegada**, pagando previamente **$2.000 COP + IVA (19%)** y bloqueando el cupo desde **15 minutos antes** hasta **20 minutos después** *(Implementado)*.
+- **CU-10:** Consultar historial de reservas y pagos con filtro por fecha y descarga de factura PDF *(Implementado)*.
+- **CU-11:** Cancelar reserva activa antes de la hora programada y liberar cupo *(Implementado)*.
 
 ### Módulo 3: Pasarela de Pagos (Mercado Pago), IVA y Facturación PDF
-- **CU-12:** Abrir pasarela de pago Checkout Pro en pestaña independiente (`_blank`) para cargo de reserva (`$2.000 + IVA`) o suscripción mensual con liquidación de **IVA (19%)** *(En ajuste Sandbox)*.
-- **CU-13:** Procesar confirmación automática de pago vía Webhook y actualizar estado (`activa` $\rightarrow$ `pagada`) en Supabase *(En ajuste)*.
-- **CU-14:** Generar factura/comprobante PDF a nombre del titular de la cuenta (desglosando **Subtotal, IVA 19% y Total**) y enviarlo por correo tanto al **cliente** como al **administrador dueño del parqueadero** *(En desarrollo)*.
+- **CU-12:** Abrir pasarela de pago Checkout Pro en pestaña independiente (`_blank`) para cargo de reserva (`$2.000 + IVA`) o suscripción mensual con liquidación de **IVA (19%)** *(Implementado)*.
+- **CU-13:** Procesar confirmación automática de pago vía Webhook y actualizar estado (`activa` $\rightarrow$ `pagada`) en Supabase *(Implementado)*.
+- **CU-14:** Generar factura/comprobante PDF a nombre del titular de la cuenta (desglosando **Subtotal, IVA 19% y Total**) y enviarlo por correo tanto al **cliente** como al **administrador dueño del parqueadero** *(Implementado)*.
 
 ### Módulo 4: Operación en Sitio (Rol Operador)
-- **CU-15:** Registrar ingreso de vehículo con reserva (validando placa/código y convirtiendo cupo *Reservado* $\rightarrow$ *Ocupado*) o vehículo ocasional sin reserva (bloqueando si los cupos restantes están en ventana protegida) *(En desarrollo)*.
-- **CU-16:** Registrar salida del vehículo (*Sacar carro*), liquidar automáticamente $\min(\text{minutos} \times \text{tarifa\_minuto}, \text{tarifa\_plena}) + \text{IVA (19\%)}$, emitir recibo y liberar cupo *(En desarrollo)*.
-- **CU-17:** Marcar inasistencia de reserva (*No llegó*) tras vencer los 20 minutos de tolerancia, descontar **puntos de fidelidad** al cliente y retener el cargo de reserva *(En desarrollo)*.
+- **CU-15:** Registrar ingreso de vehículo con reserva (validando placa/código y convirtiendo cupo *Reservado* $\rightarrow$ *Ocupado*) o vehículo ocasional sin reserva (bloqueando si los cupos restantes están en ventana protegida) *(Implementado)*.
+- **CU-16:** Registrar salida del vehículo (*Sacar carro*), liquidar automáticamente $\min(\text{minutos} \times \text{tarifa\_minuto}, \text{tarifa\_plena}) + \text{IVA (19\%)}$, emitir comprobante PDF y liberar cupo *(Implementado)*.
+- **CU-17:** Marcar inasistencia de reserva (*No llegó*) tras vencer los 20 minutos de tolerancia, descontar **puntos de fidelidad** al cliente y retener el cargo de reserva *(Implementado)*.
 
 ### Módulo 5: Administración, Analítica y Gobernanza SaaS (Roles Admin y Superadmin)
-- **CU-18:** Crear parqueaderos, definir capacidad de espacios y configurar **tarifa por minuto** y **tarifa plena** (base antes de IVA) *(En desarrollo - Admin)*.
-- **CU-19:** Crear cuentas de **Operador** asignadas a sus parqueaderos *(En desarrollo - Admin)*.
-- **CU-20:** Pagar suscripción mensual de administración (`valor base + IVA 19%`) vía Mercado Pago para mantener activa la operación de sus parqueaderos *(En desarrollo - Admin)*.
-- **CU-21:** Visualizar dashboard operativo y exportar **reporte PDF con gráficos y métricas** (ingresos netos e IVA recaudado) *(En desarrollo - Admin)*.
-- **CU-22:** Gestionar suscripción mensual de administradores (editar valor base, verificar pago y desactivar cuentas en mora automáticamente) *(En desarrollo - Superadmin)*.
-- **CU-23:** Eliminar cuentas de usuario y todos sus registros asociados de forma definitiva en cascada *(En desarrollo - Superadmin)*.
-- **CU-24:** Visualizar métricas globales comparativas (**Ingresos por Clientes** vs. **Ingresos por Administradores**, discriminando IVA) y exportar **PDF global** *(En desarrollo - Superadmin)*.
+- **CU-18:** Crear parqueaderos, definir capacidad de espacios y configurar **tarifa por minuto** y **tarifa plena** (base antes de IVA) *(Implementado - Admin)*.
+- **CU-19:** Crear cuentas de **Operador** asignadas a sus parqueaderos *(Implementado - Admin)*.
+- **CU-20:** Pagar suscripción mensual de administración (`valor base + IVA 19%`) vía Mercado Pago para mantener activa la operación de sus parqueaderos *(Implementado - Admin)*.
+- **CU-21:** Visualizar dashboard operativo y exportar **reporte PDF con gráficos y métricas** (ingresos netos e IVA recaudado) *(Implementado - Admin)*.
+- **CU-22:** Gestionar suscripción mensual de administradores (editar valor base, verificar pago y desactivar cuentas en mora automáticamente) *(Implementado - Superadmin)*.
+- **CU-23:** Eliminar cuentas de usuario y todos sus registros asociados de forma definitiva en cascada *(Implementado - Superadmin)*.
+- **CU-24:** Visualizar métricas globales comparativas (**Ingresos por Clientes** vs. **Ingresos por Administradores**, discriminando IVA) y exportar **PDF global** *(Implementado - Superadmin)*.
 ---
 
 ## 7. Requerimientos Funcionales (RF)
