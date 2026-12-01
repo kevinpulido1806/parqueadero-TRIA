@@ -30,41 +30,97 @@
 parqueadero-TRIA/
 ├── backend/                  <-- API REST en FastAPI (Kevin)
 │   ├── app/
-│   │   ├── main.py           <-- Punto de entrada principal, CORS y montaje de routers
+│   │   ├── main.py           <-- Punto de entrada, CORS y montaje de routers
 │   │   ├── database.py       <-- Conexión a PostgreSQL en Supabase
-│   │   ├── models/           <-- Definición de esquemas y modelos de datos
 │   │   ├── routers/          <-- Endpoints modulares por dominio y rol
-│   │   │   ├── auth.py           <-- Registro, Login, validación CAPTCHA y 2FA
-│   │   │   ├── pagos.py          <-- Preferencias Mercado Pago ($2.000 + IVA / suscripciones) y Webhooks
-│   │   │   ├── parqueaderos.py   <-- Consulta de parqueaderos, tarifas (minuto/plena) y cupos
-│   │   │   ├── reservas.py       <-- Creación de reservas (hora llegada) e historial
-│   │   │   ├── operador.py       <-- Ingreso/salida (con y sin reserva), liquidación + IVA y No-Show
-│   │   │   ├── admin.py          <-- Gestión de espacios, operadores, tarifas y métricas PDF
-│   │   │   ├── superadmin.py     <-- Suscripciones mensuales, borrado definitivo y métricas globales
-│   │   │   ├── facturas.py       <-- Generación de facturas (Subtotal + IVA) y reportes PDF con gráficos
-│   │   │   ├── ia.py             <-- Motor de recomendación inteligente y predicción de disponibilidad
-│   │   │   └── usuarios.py       <-- Gestión de perfiles, vehículos y puntos de fidelidad
-│   │   └── utils/            <-- Utilidades del sistema
-│   │       ├── correo.py         <-- Envío de notificaciones y facturas PDF adjuntas
-│   │       ├── seguridad.py      <-- Hash de contraseñas, verificación CAPTCHA, JWT y control RBAC
-│   │       └── totp.py           <-- Generación de secretos TOTP y QR (Microsoft Authenticator)
+│   │   │   ├── admin.py          <-- Parqueaderos, operadores, métricas y suscripciones
+│   │   │   ├── auth.py           <-- Registro, login, 2FA, revinculación y logout
+│   │   │   ├── facturas.py       <-- Facturas de reservas y recibos PDF de salida
+│   │   │   ├── operador.py       <-- Ingresos, salidas, liquidación y No-Show
+│   │   │   ├── pagos.py          <-- Checkout Pro, confirmación y webhook de pagos
+│   │   │   ├── parqueaderos.py   <-- Consulta de parqueaderos y gestión de reservas
+│   │   │   ├── recomendaciones.py <-- Endpoint del motor de recomendaciones
+│   │   │   ├── superadmin.py     <-- Usuarios, suscripciones y métricas globales
+│   │   │   └── usuarios.py      <-- Perfil, vehículos y puntos de fidelidad
+│   │   └── utils/            <-- Seguridad, cálculos, correo e informes
+│   │       ├── captcha.py        <-- Verificación de reCAPTCHA en servidor
+│   │       ├── config.py         <-- Configuración, IVA, estados y valores del sistema
+│   │       ├── correo.py         <-- Correos, facturas y recibos PDF
+│   │       ├── recomendador.py   <-- Puntuación de recomendaciones según hábitos
+│   │       ├── reportes.py       <-- Generación de PDF y gráficos
+│   │       ├── seguridad.py      <-- JWT, revocación por versión y permisos RBAC
+│   │       ├── suscripciones.py  <-- Pagos y mora de suscripciones
+│   │       ├── tarifas.py        <-- Tarifas, liquidación e IVA
+│   │       └── usuarios.py       <-- Creación de usuarios y credenciales
 │   ├── .env.example          <-- Plantilla de variables de entorno requeridas
 │   └── requirements.txt      <-- Dependencias de Python
 │
 ├── frontend/                 <-- Single Page Application en React + Vite (Juan)
+│   ├── .env.example
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vercel.json
+│   ├── vite.config.js
 │   └── src/
-│       ├── App.jsx           <-- Enrutador de vistas y protección por los 4 roles
-│       ├── components/       <-- MapaParqueaderos, FormularioReserva, MisReservas, RecomendacionesIA, etc.
-│       ├── pages/            <-- ClienteDashboard, PanelOperador, PanelAdmin, PanelSuperadmin, PagoResultado
-│       └── services/         <-- Consumo de API REST hacia AWS CloudFront / EC2
+│       ├── App.jsx           <-- Rutas y protección de vistas según rol
+│       ├── main.jsx          <-- Entrada de React
+│       ├── components/       <-- Componentes compartidos de interfaz
+│       │   ├── admin/
+│       │   │   ├── TabMetricas.jsx
+│       │   │   ├── TabOperadores.jsx
+│       │   │   ├── TabParqueaderos.jsx
+│       │   │   └── TabSuscripcion.jsx
+│       │   ├── Avisos.jsx
+│       │   ├── Captcha.jsx
+│       │   ├── DetalleParqueadero.jsx
+│       │   ├── ErrorBoundary.jsx
+│       │   ├── EsperaPago.jsx
+│       │   ├── FormularioReserva.jsx
+│       │   ├── Graficos.jsx
+│       │   ├── HeaderPublico.jsx
+│       │   ├── MapaParqueaderos.jsx
+│       │   ├── MisReservas.jsx
+│       │   ├── Modal.jsx
+│       │   ├── Navbar.jsx
+│       │   ├── Recomendaciones.jsx
+│       │   ├── Tabs.jsx
+│       │   ├── TarjetaAuth.jsx
+│       │   └── estilos.js
+│       ├── pages/            <-- Inicio, autenticación y paneles por rol
+│       │   ├── ClienteDashboard.jsx
+│       │   ├── HistorialReservas.jsx
+│       │   ├── Home.jsx
+│       │   ├── Login.jsx
+│       │   ├── PagoResultado.jsx
+│       │   ├── PanelAdmin.jsx
+│       │   ├── PanelOperador.jsx
+│       │   ├── PanelSuperadmin.jsx
+│       │   ├── Perfil.jsx
+│       │   ├── Registro.jsx
+│       │   ├── RevincularAuth.jsx
+│       │   └── Verificar2FA.jsx
+│       ├── services/         <-- Cliente HTTP y servicios de dominio
+│       │   ├── admin.js
+│       │   ├── api.js
+│       │   ├── facturas.js
+│       │   ├── http.js
+│       │   ├── operador.js
+│       │   ├── parqueaderos.js
+│       │   ├── roles.js
+│       │   └── superadmin.js
+│       └── utils/
+│           └── reservas.js
 │
 ├── docs/                     <-- Gestión del Proyecto (Sebastian y Steven)
 │   ├── README.md             <-- Especificación de Requisitos del Sistema (SRS) y Casos de Uso
-│   └── casos_de_prueba.md    <-- Plan de Pruebas QA y Criterios de Aceptación (Go / No-Go)
+│   ├── casos_de_prueba.md    <-- Plan de Pruebas QA y criterios Go / No-Go
+│   └── PRUEBAS PARQUEADERO - TRIA.md
 │
-└── amplify.yml               <-- Configuración de build y despliegue continuo en AWS Amplify
+├── amplify.yml               <-- Configuración de build y despliegue en AWS Amplify
+├── package.json
+└── package-lock.json
 ```
-
 ## 4. Estado Actual del Proyecto por Fases
 
 - **Estado del Arte (100%):** Diagnóstico frente a parqueaderos tradicionales y apps cerradas (Apparka/Parking), definiendo una plataforma web abierta y con recomendación inteligente basada en hábitos de usuario.
