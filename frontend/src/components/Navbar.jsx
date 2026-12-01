@@ -1,21 +1,36 @@
+import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { obtenerSesion, cerrarSesion } from '../services/api'
+import { obtenerSesion } from '../services/api'
+import { cerrarSesionCompleta } from '../services/http'
+import { normalizarRol, nombreDelRol } from '../services/roles'
 
 const ENLACES = {
   cliente: [
     { a: '/app/mapa', t: 'Mapa' },
     { a: '/app/historial', t: 'Historial' },
+    { a: '/app/perfil', t: 'Mi perfil' },
   ],
 }
 
 export default function Navbar() {
   const navigate = useNavigate()
   const sesion = obtenerSesion()
-  const enlaces = ENLACES[sesion?.usuario.rol] || []
+  const usuario = sesion?.usuario
+  const rol = normalizarRol(usuario?.rol)
+  const enlaces = ENLACES[rol] || []
 
-  const salir = () => {
-    cerrarSesion()
-    navigate('/login')
+  // CU-04: primero se invalida el JWT en el servidor (POST /auth/logout), luego se borra del navegador
+  // y se reemplaza la ruta para que "Atrás" no vuelva al panel
+  const [saliendo, setSaliendo] = useState(false)
+  const salir = async () => {
+    setSaliendo(true)
+    const revocada = await cerrarSesionCompleta()
+    navigate('/login', {
+      replace: true,
+      state: revocada
+        ? { mensaje: 'Cerraste sesión correctamente.' }
+        : { aviso: 'Cerraste sesión en este navegador, pero el servidor no confirmó el cierre. Por seguridad, vuelve a entrar y sal de nuevo cuando tengas conexión.' },
+    })
   }
 
   return (
@@ -35,9 +50,9 @@ export default function Navbar() {
         ))}
       </div>
       <div className="flex items-center gap-4">
-        <span>{sesion?.usuario.nombre} ({sesion?.usuario.rol})</span>
-        <button onClick={salir} className="bg-white text-blue-700 px-3 py-1 rounded">
-          Salir
+        <span>{usuario?.nombre} ({nombreDelRol(rol)})</span>
+        <button onClick={salir} disabled={saliendo} className="bg-white text-blue-700 px-3 py-1 rounded disabled:opacity-60">
+          {saliendo ? 'Saliendo...' : 'Salir'}
         </button>
       </div>
     </nav>

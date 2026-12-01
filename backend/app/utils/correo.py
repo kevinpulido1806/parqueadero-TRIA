@@ -1,9 +1,3 @@
-"""Envio de correos de TRIA por Gmail. El HTML va dentro de este archivo.
-
-Variables de entorno (.env en local, Environment en Render):
-    CORREO_REMITENTE   -> cuenta de Gmail que envia
-    CORREO_CLAVE_APP   -> contrasena de aplicacion de 16 caracteres
-"""
 import base64
 import os
 import smtplib
@@ -66,6 +60,46 @@ CONTENIDO_QR = Template("""
 <strong>Importante:</strong> guarda este correo hasta vincular la app. Este QR es personal: no lo compartas ni lo reenvies.</div>
 """)
 
+# Correo 3: codigo para revincular el 2FA (el cliente perdio su Authenticator)
+CONTENIDO_CODIGO_REVINCULAR = Template("""
+<h1 style="margin:0 0 12px 0;font-size:22px;color:#1e3a8a;">Hola, $nombre</h1>
+<p>Recibimos una solicitud para <strong>revincular el autenticador</strong> de tu cuenta de TRIA.
+Escribe este codigo en la pagina para continuar:</p>
+<div style="text-align:center;margin:24px 0;">
+<div style="display:inline-block;background:#eff6ff;border:2px solid #bfdbfe;border-radius:12px;padding:16px 32px;
+font-size:36px;font-weight:bold;letter-spacing:10px;color:#1e3a8a;">$codigo</div></div>
+<p style="text-align:center;margin:0 0 16px 0;">El codigo vence en <strong>10 minutos</strong>.</p>
+<div style="background:#fef3c7;border-radius:8px;padding:14px 16px;font-size:13px;color:#78350f;">
+<strong>Seguridad:</strong> si no fuiste tu, ignora este mensaje y cambia tu contrasena. Tu autenticador actual
+sigue funcionando hasta que termines la revinculacion.</div>
+""")
+
+# Correo 4: aviso de que el 2FA se revinculo
+CONTENIDO_AVISO_REVINCULACION = Template("""
+<h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">Autenticador revinculado</h1>
+<p>Hola, $nombre. Te avisamos que <strong>se revinculo el 2FA de tu cuenta de TRIA</strong>
+con una aplicacion nueva de autenticacion.</p>
+<p>Desde ahora solo funcionan los codigos del autenticador nuevo.</p>
+<div style="background:#fee2e2;border-radius:8px;padding:14px 16px;font-size:13px;color:#7f1d1d;">
+<strong>Si no fuiste tu</strong>, cambia tu contrasena de inmediato y escribe al administrador de TRIA.</div>
+""")
+
+# Correo 5: factura de la reserva pagada (va al cliente y al administrador del parqueadero)
+CONTENIDO_FACTURA = Template("""
+<h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">$titulo</h1>
+<p>Hola, $nombre. $intro</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;">
+<tr><td style="padding:8px 12px;color:#64748b;">Factura</td><td align="right" style="padding:8px 12px;"><strong>$numero</strong></td></tr>
+<tr><td style="padding:8px 12px;color:#64748b;">Parqueadero</td><td align="right" style="padding:8px 12px;">$parqueadero</td></tr>
+<tr><td style="padding:8px 12px;color:#64748b;">Placa</td><td align="right" style="padding:8px 12px;">$placa</td></tr>
+<tr><td style="padding:8px 12px;color:#64748b;">Titular</td><td align="right" style="padding:8px 12px;">$titular</td></tr>
+<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Subtotal</td><td align="right" style="padding:8px 12px;border-top:1px solid #e2e8f0;">$subtotal</td></tr>
+<tr><td style="padding:8px 12px;color:#64748b;">IVA ($iva_pct%)</td><td align="right" style="padding:8px 12px;">$iva</td></tr>
+<tr><td style="padding:10px 12px;background:#eff6ff;"><strong>Total pagado</strong></td><td align="right" style="padding:10px 12px;background:#eff6ff;"><strong>$total</strong></td></tr>
+</table>
+<p>Adjuntamos la factura en PDF.</p>
+""")
+
 
 def _config():
     remitente = os.getenv("CORREO_REMITENTE", "").strip()
@@ -115,6 +149,7 @@ def _enviar(msg):
         print("Error al enviar correo:", error)
         return False
 
+
 def enviar_codigo_verificacion(destino, nombre, codigo):
     """Correo con el codigo de 6 digitos. Devuelve True si salio bien."""
     texto = (
@@ -145,4 +180,83 @@ def enviar_qr_autenticador(destino, nombre, qr_base64):
         base64.b64decode(qr_base64),
         maintype="image", subtype="png", cid="<qr_tria>", filename="qr_tria.png",
     )
+    return _enviar(msg)
+
+
+def enviar_codigo_revinculacion(destino, nombre, codigo):
+    """Correo con el codigo de 6 digitos para revincular el 2FA. Devuelve True si salio bien."""
+    texto = (
+        f"Hola {nombre},\n\n"
+        f"Tu codigo para revincular el autenticador de TRIA es: {codigo}\n"
+        "Vence en 10 minutos. No lo compartas con nadie.\n\n"
+        "Si no fuiste tu, ignora este mensaje.\n"
+    )
+    msg = _armar(destino, f"{codigo} es tu codigo para revincular el 2FA de TRIA", texto,
+    CONTENIDO_CODIGO_REVINCULAR, f"Tu codigo es {codigo}",
+    nombre=escape(nombre), codigo=codigo)
+    return _enviar(msg)
+
+
+def enviar_aviso_revinculacion(destino, nombre):
+    """Aviso de seguridad: el 2FA de la cuenta se revinculo."""
+    texto = (
+        f"Hola {nombre},\n\n"
+        "Se revinculo el 2FA de tu cuenta de TRIA con una aplicacion nueva.\n"
+        "Si no fuiste tu, cambia tu contrasena de inmediato.\n"
+    )
+    msg = _armar(destino, "Se revinculo el 2FA de tu cuenta TRIA", texto,
+    CONTENIDO_AVISO_REVINCULACION, "Se revinculo el autenticador de tu cuenta",
+    nombre=escape(nombre))
+    return _enviar(msg)
+
+
+def _cop(valor):
+    return "$" + f"{int(valor):,}".replace(",", ".") + " COP"
+
+
+def enviar_factura_pdf(destino, nombre, numero, parqueadero, placa, titular,
+                       subtotal, iva, total, pdf_bytes, iva_pct=19, para_admin=False):
+    """Envia la factura en PDF con Subtotal, IVA y Total. Devuelve True si salio bien.
+    Se usa dos veces por pago: al cliente (para_admin=False) y al admin del parqueadero (True)."""
+    if para_admin:
+        titulo = "Nueva reserva pagada en tu parqueadero"
+        intro = (f"El cliente {titular} pago su reserva en {parqueadero} (placa {placa}). "
+                 "Aqui tienes la factura.")
+        asunto = f"Reserva pagada {numero} - {parqueadero}"
+    else:
+        titulo = "Pago recibido"
+        intro = f"Recibimos tu pago. Tu reserva en {parqueadero} quedo confirmada."
+        asunto = f"Tu factura TRIA {numero}"
+    texto = (
+        f"Hola {nombre},\n\n{intro}\n\n"
+        f"Factura: {numero}\nParqueadero: {parqueadero}\nPlaca: {placa}\nTitular: {titular}\n"
+        f"Subtotal: {_cop(subtotal)}\nIVA ({iva_pct}%): {_cop(iva)}\nTotal pagado: {_cop(total)}\n\n"
+        "La factura va adjunta en PDF.\n"
+    )
+    msg = _armar(destino, asunto, texto, CONTENIDO_FACTURA, f"Factura {numero} por {_cop(total)}",
+                 titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
+                 numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
+                 titular=escape(titular), subtotal=_cop(subtotal), iva=_cop(iva),
+                 total=_cop(total), iva_pct=iva_pct)
+    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"factura-{numero}.pdf")
+    return _enviar(msg)
+
+def enviar_recibo_salida(destino, nombre, numero, parqueadero, placa, minutos,
+                         subtotal, iva, total, pdf_bytes, iva_pct=19):
+    """Recibo de salida (CU-16) al cliente registrado: minutos, Subtotal, IVA y Total. True si salio bien."""
+    titulo = "Gracias por usar TRIA"
+    intro = f"Tu vehiculo {placa} salio de {parqueadero} despues de {minutos} min. Aqui tienes tu recibo."
+    asunto = f"Recibo de salida {numero} - {parqueadero}"
+    texto = (
+        f"Hola {nombre},\n\n{intro}\n\n"
+        f"Recibo: {numero}\nParqueadero: {parqueadero}\nPlaca: {placa}\nMinutos: {minutos}\n"
+        f"Subtotal: {_cop(subtotal)}\nIVA ({iva_pct}%): {_cop(iva)}\nTotal: {_cop(total)}\n\n"
+        "El recibo va adjunto en PDF.\n"
+    )
+    msg = _armar(destino, asunto, texto, CONTENIDO_FACTURA, f"Recibo {numero} por {_cop(total)}",
+                 titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
+                 numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
+                 titular=escape(nombre), subtotal=_cop(subtotal), iva=_cop(iva),
+                 total=_cop(total), iva_pct=iva_pct)
+    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"recibo-{numero}.pdf")
     return _enviar(msg)

@@ -94,3 +94,19 @@ export function Torta({ datos }) {
     </ResponsiveContainer>
   )
 }
+
+// Ranking horizontal (nombres largos): datos = [{ nombre, valor }]
+export function Ranking({ datos, moneda = false, nombre = 'Valor' }) {
+  if (!datos?.some((d) => d.valor > 0)) return <Vacio />
+  return (
+    <ResponsiveContainer width="100%" height={Math.max(220, datos.length * 34)}>
+      <BarChart data={datos} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" />
+        <XAxis type="number" tickFormatter={moneda ? (v) => `${Math.round(v / 1000)}k` : undefined} allowDecimals={false} />
+        <YAxis type="category" dataKey="nombre" width={120} />
+        <Tooltip formatter={(v) => [moneda ? cop(v) : v, nombre]} />
+        <Bar dataKey="valor" fill="#1d4ed8" radius={[0, 4, 4, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  )
+}
