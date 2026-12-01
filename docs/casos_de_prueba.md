@@ -48,7 +48,7 @@ Steven **NO debe aprobar el Pull Request de `testing` $\rightarrow$ `main`** si 
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
 | **CP-15** | CU-15 | Ingreso de vehículo con reserva vs. vehículo ocasional y protección de cupo reservado. | Convierte cupo *Reservado* a *Ocupado* al ingresar cliente con cita; bloquea ingreso de carro ocasional si los únicos cupos libres están dentro de los 15 min previos a una reserva. | Permite que un carro ocasional ocupe el último cupo reservado dentro de la ventana protegida. | **Implementado** |
-| **CP-16** | CU-16 | Salida de vehículo (*Sacar carro*) y cálculo automático con **IVA (19%)**. | Calcula `Subtotal = min(minutos × tarifa_minuto, tarifa_plena)`, suma `IVA = Subtotal × 0.19`, muestra Total y libera `+1` cupo. | Cobra más que la tarifa plena, omite el 19% de IVA o no libera el cupo al dar salida. | **Incompleto** |
+| **CP-16** | CU-16 | Salida de vehículo (*Sacar carro*) y cálculo automático con **IVA (19%)**. | Calcula `Subtotal = min(minutos × tarifa_minuto, tarifa_plena)`, suma `IVA = Subtotal × 0.19`, muestra Total y libera `+1` cupo. | Cobra más que la tarifa plena, omite el 19% de IVA o no libera el cupo al dar salida. | **implementado** |
 | **CP-17** | CU-17 | Marcación de inasistencia (*No llegó* / No-Show) por el operador. | Descuenta puntos de fidelidad al cliente, libera el cupo y retiene el cargo de reserva pagado. | Reembolsa el cargo de reserva o no descuenta puntos al cliente ausente. | **Implementado** |
 
 ### Módulo 5: Administración, Analítica y Gobernanza SaaS (Admin y Superadmin)
