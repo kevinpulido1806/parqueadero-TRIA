@@ -11,9 +11,9 @@ def _entero(nombre, defecto):
     try:
         return int(os.getenv(nombre, defecto)) #Si encuentra la variable la devuelve
     except (TypeError, ValueError):
-        return defecto #Si no se converte a entero devolvemos valor determinado
+        return defecto #Si no se convierte a entero devolvemos valor determinado
 
-
+#Variable de entorno a variable booleana
 def _booleano(nombre, defecto=False):
     valor = os.getenv(nombre)
     if valor is None:
@@ -26,31 +26,25 @@ CARGO_RESERVA = _entero("CARGO_RESERVA", 2000)
 # IVA en Colombia: 19%. Se suma a la reserva, al cobro de salida y a la suscripcion
 IVA_PORCENTAJE = _entero("IVA_PORCENTAJE", 19)
 
-
+#Calcular el iva
 def calcular_iva(subtotal):
-    """IVA en pesos enteros de un subtotal."""
     return int(round(int(subtotal) * IVA_PORCENTAJE / 100))
 
-
+#Devolver subtotal, IVA y total de pago
 def desglose_iva(subtotal=None):
-    """Devuelve (subtotal, iva, total) en pesos enteros. Sin argumento usa el cargo de reserva.
-    Ej: desglose_iva() -> (2000, 380, 2380)"""
     base = CARGO_RESERVA if subtotal is None else int(subtotal)
     iva = calcular_iva(base)
     return base, iva, base + iva
 
-
+#Total que incluye iva y calcular subtotal
 def subtotal_desde_total(total):
-    """Inverso de desglose_iva: dado el total con IVA devuelve (subtotal, iva, total)."""
     total = int(round(float(total)))
     base = int(round(total / (1 + IVA_PORCENTAJE / 100)))
     return base, total - base, total
 
-
-# ---------------------------------------------------------------- ventana protegida
 # El cupo de una reserva queda bloqueado desde 15 min ANTES de la hora de llegada
 MINUTOS_ANTES_INGRESO = _entero("MINUTOS_ANTES_INGRESO", 15)
-# ...y hasta 20 min DESPUES de la hora de llegada (tolerancia). Pasado ese tiempo es No-Show
+# ...y hasta 20 min DESPUES de la hora de llegada.
 MINUTOS_RETENCION = _entero("MINUTOS_RETENCION", 20)
 # Puntos de fidelidad restados por no llegar
 PUNTOS_NO_SHOW = _entero("PUNTOS_NO_SHOW", 20)
@@ -77,15 +71,13 @@ ESTADOS_ACTIVOS = ("sin_confirmar", "confirmada")
 ESTADO_VENCIDA = "vencida"
 ESTADOS_TERMINADAS_SIN_PAGO = ("cancelada", ESTADO_VENCIDA)
 
-# ---------------------------------------------------------------- IVA en reportes
-# Pagos viejos (antes de guardar subtotal/iva): la reserva ya traia IVA incluido; los cobros de
-# salida y las suscripciones manuales no lo traian. Con esto los reportes no se rompen.
+#Recuperar el iva de un pago, si es una reserva calcula iva si no lo es no lo hace
 def sql_iva(alias="pg"):
     return (
         f"COALESCE({alias}.iva, CASE WHEN COALESCE({alias}.origen, 'reserva') = 'reserva' "
         f"THEN {alias}.valor - ROUND({alias}.valor / (1 + {IVA_PORCENTAJE} / 100.0)) ELSE 0 END)"
     )
 
-
+#Recuperar iva de las suscripciones
 def sql_iva_suscripcion(alias="ps"):
     return f"COALESCE({alias}.iva, 0)"

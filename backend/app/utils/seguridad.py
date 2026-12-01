@@ -1,4 +1,4 @@
-#seguridad.py: controlar seguridad y permisos de usuarios que utilizan el backend
+#seguridad.py: controlar seguridad y permisos de roles que utilizan el backend
 import os
 import time
 
@@ -17,11 +17,11 @@ def _secreto():
         print("Falta JWT_SECRET (minimo 16 caracteres) en las variables de entorno")
         raise HTTPException(
             status_code=500,
-            detail="El servidor no tiene configurada la seguridad de sesiones"
+            detail="El servidor no tiene el JWT_SECRET bien puesto"
         )
     return secreto
 
-# Logout real (CU-04): cada usuario tiene un token_version en la base. El JWT lleva esa version ("tv").
+# Cada usuario tiene un token_version.
 # Al cerrar sesion se incrementa, asi que los tokens emitidos antes dejan de servir aunque no hayan vencido.
 def version_token(cursor, id_usuario):
     cursor.execute(
@@ -51,8 +51,9 @@ def crear_token(id_usuario, rol, version=0):
         algorithm="HS256",
     )
 
-#Lee y verifica la firma del token (sin ir a la base)
+#Lee y verifica la firma del token
 def _token(authorization: str = Header(default=None)):
+    #Bearer indica que se esta mandando un token de acceso
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Debes iniciar sesion")
 
@@ -77,6 +78,7 @@ def _token(authorization: str = Header(default=None)):
 
 
 #Identificar el usuario que hace la peticion con su token (y que no haya cerrado sesion)
+#Depends antes de identificar el usuario debemos tener el token
 def usuario_actual(datos=Depends(_token)):
     try:
         id_usuario = int(datos["id_usuario"])
@@ -91,6 +93,7 @@ def usuario_actual(datos=Depends(_token)):
     finally:
         cursor.close()
         conexion.close()
+    #Si la version no coincide rechaza peticion
     if datos["tv"] != version:
         raise HTTPException(status_code=401, detail=SESION_CERRADA)
     return datos
@@ -104,9 +107,8 @@ def normalizar_rol(rol):
         return "superadmin"
     return r
 
-
+#Identificamos usuario en la abse de datos
 def _leer_usuario(id_usuario):
-    """(rol, activo, id_parqueadero, desactivado_por_mora, token_version) leidos de la BASE, no del token."""
     conexion = obtener_conexion()
     if conexion is None:
         raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
@@ -129,13 +131,11 @@ def _leer_usuario(id_usuario):
         cursor.close()
         conexion.close()
 
-
-#Recibir los roles, acceso a uno o varios roles (RBAC).
-# permitir_mora=True: deja pasar al administrador desactivado SOLO por mora (para que pueda pagar).
+#Control de permisos
 def requiere_rol(*roles_permitidos, permitir_mora=False):
     permitidos = {normalizar_rol(r) for r in roles_permitidos}
 
-    #Primero se verifica el token y luego los permisos (una sola consulta a la base)
+    #Primero se verifica el token JWT
     def dependencia(usuario=Depends(_token)):
         try:
             id_usuario = int(usuario["id_usuario"])
@@ -146,17 +146,18 @@ def requiere_rol(*roles_permitidos, permitir_mora=False):
         if not fila:
             raise HTTPException(status_code=401, detail="Sesion no valida, inicia sesion de nuevo")
 
-        # Cerro sesion (logout) despues de emitir este token: ya no sirve
+        # Se verifica la sesion
         if usuario["tv"] != int(fila[4] or 0):
             raise HTTPException(status_code=401, detail=SESION_CERRADA)
 
         rol = normalizar_rol(fila[0])
         activo, en_mora = fila[1] is not False, bool(fila[3])
 
-        # El rol se compara con el de la BASE. Si el token dice otro rol (le cambiaron el rol), se rechaza.
+        # El rol se compara con el de la base de datos. Si el token dice otro rol (le cambiaron el rol), se rechaza la accion.
         if rol not in permitidos or normalizar_rol(usuario.get("rol")) not in ("", rol):
             raise HTTPException(status_code=403, detail="No tienes permiso para esta accion")
 
+        #Control cuentas desactivadas
         if not activo:
             if en_mora and rol == "administrador":
                 if not permitir_mora:
@@ -165,7 +166,7 @@ def requiere_rol(*roles_permitidos, permitir_mora=False):
                         detail="Tu suscripcion esta vencida. Paga la mensualidad para reactivar tu cuenta",
                     )
             else:
-                # 401 (no 403): la sesion ya no es valida, el frontend la cierra y manda al login
+                #Si se le desactivo la cuenta manualmente
                 raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
 
         return {"id_usuario": id_usuario, "rol": rol, "id_parqueadero": fila[2], "en_mora": en_mora and not activo}
