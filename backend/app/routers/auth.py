@@ -16,7 +16,6 @@ from app.utils.correo import (
     enviar_codigo_verificacion, enviar_codigo_revinculacion, enviar_aviso_revinculacion,
 )
 from app.utils.captcha import verificar_captcha
-from app.utils import esquema
 from app.utils.seguridad import crear_token, normalizar_rol, usuario_actual, version_token
 from app.utils.suscripciones import aplicar_mora
 
@@ -725,11 +724,6 @@ def revincular_finalizar(datos: DatosConfirmacion):
 # CERRAR SESION (CU-04): invalida en el servidor los JWT activos de este usuario
 @router.post("/logout")
 def cerrar_sesion(usuario=Depends(usuario_actual)):
-    if not esquema.COLUMNAS["token_version"]:
-        raise HTTPException(
-            status_code=500,
-            detail="Falta actualizar la base de datos (token_version). Corre docs/migracion_iva_ia.sql",
-        )
     conexion = obtener_conexion()
     if conexion is None:
         raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")

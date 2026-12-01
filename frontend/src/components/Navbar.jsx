@@ -24,8 +24,13 @@ export default function Navbar() {
   const [saliendo, setSaliendo] = useState(false)
   const salir = async () => {
     setSaliendo(true)
-    await cerrarSesionCompleta()
-    navigate('/login', { replace: true })
+    const revocada = await cerrarSesionCompleta()
+    navigate('/login', {
+      replace: true,
+      state: revocada
+        ? { mensaje: 'Cerraste sesión correctamente.' }
+        : { aviso: 'Cerraste sesión en este navegador, pero el servidor no confirmó el cierre. Por seguridad, vuelve a entrar y sal de nuevo cuando tengas conexión.' },
+    })
   }
 
   return (

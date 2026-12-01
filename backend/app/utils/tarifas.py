@@ -5,12 +5,12 @@ from fastapi import HTTPException
 
 from app.utils.config import IVA_PORCENTAJE, calcular_iva
 
-# Variables recibir valores parqueadero
+#Nombres de las columnas a consultar
 COLUMNAS_TARIFA = """
     tarifa_minuto_carro, tarifa_plena_carro, tarifa_minuto_moto, tarifa_plena_moto
 """
 
-#Funcion para recibir la tarifa de los carros
+#Recibir tarifas segun el vehiculo
 def tarifa_de(fila, tipo):
     """fila = (min_carro, plena_carro, min_moto, plena_moto) -> (minuto, plena)"""
     if tipo == "carro":
@@ -18,7 +18,7 @@ def tarifa_de(fila, tipo):
     #Condiciones moto
     return fila[2], fila[3]
 
-
+#Calcular tarifa con IVA
 def _con_iva(valor):
     if valor is None:
         return None
@@ -27,7 +27,7 @@ def _con_iva(valor):
 
 #Mandar las tarifas al frontend (base y con IVA)
 def tarifas_json(fila):
-    """{"carro": {"minuto": 100, "plena": 12000, "minuto_con_iva": 119, "plena_con_iva": 14280}, ...}"""
+    #Taridas de cada vehiculo
     def tipo(minuto, plena):
         return {
             "minuto": minuto,
@@ -36,7 +36,7 @@ def tarifas_json(fila):
             "plena_con_iva": _con_iva(plena),
             "iva_porcentaje": IVA_PORCENTAJE,
         }
-    return {"carro": tipo(fila[0], fila[1]), "moto": tipo(fila[2], fila[3])}
+    return {"carro": tipo(fila[0], fila[1]), "moto": tipo(fila[2], fila[3])} #Devolver tarifas
 
 #Obtener tarifa parqueadero especifico
 def obtener_tarifa(cursor, id_parqueadero, tipo):
@@ -63,8 +63,8 @@ def liquidar(minutos, tarifa_minuto, tarifa_plena, abono=0):
     tarifa_plena = int(tarifa_plena or 0)
     por_minutos = minutos * tarifa_minuto #Precio segun los minutos
     aplica_tope = tarifa_plena > 0 and por_minutos > tarifa_plena #Comprobar si supera la tarifa plena
-    base = min(por_minutos, tarifa_plena) if tarifa_plena > 0 else por_minutos #Nunca mas que la plena
-    subtotal = max(0, base - int(abono or 0))
+    base = min(por_minutos, tarifa_plena) if tarifa_plena > 0 else por_minutos #Nunca cobrar mas que la tarifa plena
+    subtotal = max(0, base - int(abono or 0))#Restar dinero reserva
     iva = calcular_iva(subtotal)
     return {
         "minutos": minutos,

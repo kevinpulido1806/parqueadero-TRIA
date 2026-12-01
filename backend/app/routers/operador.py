@@ -14,7 +14,6 @@ from app.utils.config import (
     ABONAR_RESERVA, IVA_PORCENTAJE, MINUTOS_ANTES_INGRESO, PUNTOS_NO_SHOW, PUNTOS_POR_RESERVA,
 )
 from app.routers.facturas import buscar_recibo_salida, construir_recibo_salida
-from app.utils import esquema
 from app.utils.correo import enviar_recibo_salida
 from app.utils.seguridad import requiere_rol
 from app.utils.tarifas import COLUMNAS_TARIFA, liquidar, minutos_cobrados, tarifa_de
@@ -552,7 +551,7 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
                 )
                 puntos_ganados = PUNTOS_POR_RESERVA
 
-        if total > 0 and esquema.COLUMNAS["pagos_iva"]:
+        if total > 0:
             cursor.execute(
                 """
                 INSERT INTO public.pagos
@@ -561,17 +560,6 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
                 VALUES (%s, %s, %s, %s, %s, 'efectivo', 'aprobado', 'salida', %s, %s, %s)
                 """,
                 (id_usuario, id_reserva, total, subtotal, iva, id_parqueadero, id_registro, ahora),
-            )
-        elif total > 0:
-            # La base aun no tiene subtotal/iva (falta correr docs/migracion_iva_ia.sql)
-            cursor.execute(
-                """
-                INSERT INTO public.pagos
-                (id_usuario, id_reserva, valor, metodo_pago, estado_pago, origen,
-                id_parqueadero, id_registro, fecha_pago)
-                VALUES (%s, %s, %s, 'efectivo', 'aprobado', 'salida', %s, %s, %s)
-                """,
-                (id_usuario, id_reserva, total, id_parqueadero, id_registro, ahora),
             )
         conexion.commit()
     except HTTPException:
@@ -599,7 +587,8 @@ def registrar_salida(id_registro: int, operador=Depends(requiere_rol("operador")
         "iva": iva,
         "total": total,
         "minutos": minutos,
-        "recibo_enviado_a_cliente": bool(id_usuario),
+        # El correo sale en segundo plano: esto indica que se intentara enviar, no que ya llego
+        "recibo_correo_en_envio": bool(id_usuario),
     }
 
 

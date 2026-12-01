@@ -38,6 +38,9 @@ export default function Login() {
       {state?.mensaje && (
         <p className="mb-4 bg-green-50 text-green-700 text-sm p-3 rounded-lg">{state.mensaje}</p>
       )}
+      {state?.aviso && (
+        <p className="mb-4 bg-amber-50 text-amber-800 text-sm p-3 rounded-lg">{state.aviso}</p>
+      )}
       <form onSubmit={enviar} className="space-y-4">
         <input className={campo} type="email" placeholder="Correo electrónico" autoComplete="email"
           value={correo} onChange={(e) => setCorreo(e.target.value)} required />

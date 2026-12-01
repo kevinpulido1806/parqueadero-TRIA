@@ -6,7 +6,6 @@ import jwt #Crear y verificar tokens JWT
 from fastapi import Depends, Header, HTTPException
 
 from app.database import obtener_conexion
-from app.utils import esquema
 from app.utils.suscripciones import aplicar_mora
 
 VIGENCIA_TOKEN = 12 * 3600  #Token duracion 12 horas
@@ -25,8 +24,6 @@ def _secreto():
 # Logout real (CU-04): cada usuario tiene un token_version en la base. El JWT lleva esa version ("tv").
 # Al cerrar sesion se incrementa, asi que los tokens emitidos antes dejan de servir aunque no hayan vencido.
 def version_token(cursor, id_usuario):
-    if not esquema.COLUMNAS["token_version"]:
-        return 0
     cursor.execute(
         "SELECT COALESCE(token_version, 0) FROM public.usuarios WHERE id_usuario = %s", (id_usuario,)
     )
@@ -85,18 +82,17 @@ def usuario_actual(datos=Depends(_token)):
         id_usuario = int(datos["id_usuario"])
     except (TypeError, ValueError):
         raise HTTPException(status_code=401, detail="Sesion no valida, inicia sesion de nuevo")
-    if esquema.COLUMNAS["token_version"]:
-        conexion = obtener_conexion()
-        if conexion is None:
-            raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
-        cursor = conexion.cursor()
-        try:
-            version = version_token(cursor, id_usuario)
-        finally:
-            cursor.close()
-            conexion.close()
-        if datos["tv"] != version:
-            raise HTTPException(status_code=401, detail=SESION_CERRADA)
+    conexion = obtener_conexion()
+    if conexion is None:
+        raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
+    cursor = conexion.cursor()
+    try:
+        version = version_token(cursor, id_usuario)
+    finally:
+        cursor.close()
+        conexion.close()
+    if datos["tv"] != version:
+        raise HTTPException(status_code=401, detail=SESION_CERRADA)
     return datos
 
 #Unificamos los nombres de los roles
@@ -115,9 +111,8 @@ def _leer_usuario(id_usuario):
     if conexion is None:
         raise HTTPException(status_code=500, detail="No se pudo conectar con la base de datos")
     cursor = conexion.cursor()
-    version = "COALESCE(token_version, 0)" if esquema.COLUMNAS["token_version"] else "0"
-    consulta = f"""
-        SELECT rol, activo, id_parqueadero, COALESCE(desactivado_por_mora, FALSE), {version}
+    consulta = """
+        SELECT rol, activo, id_parqueadero, COALESCE(desactivado_por_mora, FALSE), COALESCE(token_version, 0)
         FROM public.usuarios WHERE id_usuario = %s
     """
     try:
@@ -170,7 +165,8 @@ def requiere_rol(*roles_permitidos, permitir_mora=False):
                         detail="Tu suscripcion esta vencida. Paga la mensualidad para reactivar tu cuenta",
                     )
             else:
-                raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
+                # 401 (no 403): la sesion ya no es valida, el frontend la cierra y manda al login
+                raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
 
         return {"id_usuario": id_usuario, "rol": rol, "id_parqueadero": fila[2], "en_mora": en_mora and not activo}
 

@@ -10,7 +10,6 @@ from app.routers.parqueaderos import (
 from app.utils.config import (
     DIAS_SUSCRIPCION, ESTADOS_PAGADAS, IVA_PORCENTAJE, VALOR_SUSCRIPCION, desglose_iva, sql_iva,
 )
-from app.utils import esquema
 from app.utils.reportes import (
     cop, generar_pdf, grafica_barras, grafica_linea, grafica_ocupacion,
 )
@@ -21,6 +20,7 @@ from app.utils.usuarios import crear_usuario
 
 router_admin = APIRouter(prefix="/admin", tags=["Administrador"])
 solo_admin = requiere_rol("administrador")
+# El admin en mora solo puede ver y pagar su suscripcion
 admin_incluso_en_mora = requiere_rol("administrador", permitir_mora=True)
 
 
@@ -59,7 +59,7 @@ class CambiosOperador(BaseModel):
     id_parqueadero: Optional[int] = None
 
 
-#utilidades
+# ---------------------------------------------------------------- utilidades
 
 def _validar_horario(datos):
     _validar_tarifas(datos)
@@ -610,10 +610,9 @@ def _estado_suscripcion(cursor, id_admin):
     en_mora = bool(f and (f[5] or (vence and vence < ahora)))
     dias_restantes = (vence - ahora).days if vence and vence >= ahora else 0
 
-    columnas = "subtotal, iva" if esquema.COLUMNAS["suscripcion_iva"] else "NULL, NULL"
     cursor.execute(
-        f"""
-        SELECT fecha_pago, valor, {columnas}, metodo_pago
+        """
+        SELECT fecha_pago, valor, subtotal, iva, metodo_pago
         FROM public.pagos_suscripcion WHERE id_usuario = %s
         ORDER BY fecha_pago DESC LIMIT 12
         """,
@@ -660,11 +659,6 @@ def pagar_suscripcion(admin=Depends(admin_incluso_en_mora)):
     """Crea el Checkout Pro de la mensualidad (base + IVA 19%). Se abre en una pestaña nueva."""
     from app.routers.pagos import crear_preferencia, referencia_suscripcion
 
-    if not esquema.COLUMNAS["ultima_referencia"]:
-        raise HTTPException(
-            status_code=500,
-            detail="Falta actualizar la base de datos (docs/migracion_iva_ia.sql). Avisa al equipo de desarrollo",
-        )
     conexion = _conectar()
     cursor = conexion.cursor()
     try:
@@ -701,8 +695,6 @@ def verificar_suscripcion(payment_id: Optional[str] = Query(default=None), admin
     """Respaldo del webhook: consulta a Mercado Pago el ultimo pago de la mensualidad."""
     from app.routers.pagos import buscar_pagos_mp, resultado_busqueda
 
-    if not esquema.COLUMNAS["ultima_referencia"]:
-        return {"pagada": False, "motivo": "Falta actualizar la base de datos (docs/migracion_iva_ia.sql)"}
     conexion = _conectar()
     cursor = conexion.cursor()
     try:

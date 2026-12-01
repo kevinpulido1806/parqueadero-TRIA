@@ -61,7 +61,7 @@ def mi_perfil(usuario=Depends(usuario_actual)):
         )
         fila = cursor.fetchone()
         if not fila:
-            raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
+            raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
 
         vehiculos = _vehiculos(cursor, id_usuario) if fila[3] == "cliente" else []
 
@@ -114,7 +114,7 @@ def actualizar_perfil(cambios: CambiosPerfil, usuario=Depends(usuario_actual)):
             (cambios.nombre.strip(), id_usuario),
         )
         if cursor.rowcount == 0:
-            raise HTTPException(status_code=403, detail="Tu cuenta esta desactivada")
+            raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
         conexion.commit()
     except HTTPException:
         conexion.rollback()
