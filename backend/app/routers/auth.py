@@ -15,28 +15,25 @@ from app.database import obtener_conexion
 from app.utils.correo import (
     enviar_codigo_verificacion, enviar_codigo_revinculacion, enviar_aviso_revinculacion,
 )
-from app.utils.captcha import verificar_captcha
 from app.utils.seguridad import crear_token, normalizar_rol, usuario_actual, version_token
 from app.utils.suscripciones import aplicar_mora
 
 router = APIRouter(prefix="/auth", tags=["Authenticacion"])
 
-#Datos del registro, nombre, correro, clave, rol y token del CAPTCHA
+#Datos del registro, nombre, correo, clave y rol
 class DatosRegistro(BaseModel):
     nombre: str = Field(min_length=2, max_length=100)
     correo: EmailStr
     clave: str
     rol: Optional[str] = "cliente"   # se ignora: el registro publico SIEMPRE crea clientes
-    captcha: Optional[str] = None
 
 #Datos del inicio de sesion en 2 pasos:
-# Paso 1: correo + clave + captcha  -> devuelve requiere_codigo y un "desafio"
+# Paso 1: correo + clave -> devuelve requiere_codigo y un "desafio"
 # Paso 2: correo + clave + desafio + codigo TOTP -> devuelve el JWT
 class DatosInicioSesion(BaseModel):
     correo: EmailStr
     clave:str
     codigo: Optional[str] = None
-    captcha: Optional[str] = None
     desafio: Optional[str] = None
 
 #Datos para verificar el correo / confirmar el autenticador: correo, clave y codigo
@@ -88,8 +85,8 @@ INTENTOS_LOGIN = {}
 MAX_FALLOS_LOGIN = 5
 BLOQUEO_LOGIN = 600       # 10 minutos
 
-# Desafios del login: el paso 1 (CAPTCHA + clave) entrega un desafio de un solo uso que el paso 2
-# (codigo TOTP) debe presentar. Asi nadie se salta el CAPTCHA llamando directo al paso 2.
+# Desafios del login: el paso 1 (clave) entrega un desafio de un solo uso que el paso 2
+# (codigo TOTP) debe presentar.
 DESAFIOS_LOGIN = {}
 VIGENCIA_DESAFIO = 300    # 5 minutos para escribir el codigo
 
@@ -148,10 +145,6 @@ def _hash_codigo(codigo):
 # REGISTRAR USUARIO (paso 1: enviar codigo al correo, todavia no se guarda nada)
 @router.post("/registrar")
 def registrar(datos: DatosRegistro):
-
-    # 1) CAPTCHA validado en el backend (HTTP 400 si falla o viene vacio)
-    verificar_captcha(datos.captcha)
-
     if len(datos.clave) < 8:
         raise HTTPException(status_code=400, detail="La contraseña debe tener minimo 8 caracteres")
 
@@ -417,10 +410,6 @@ def iniciar_sesion(datos: DatosInicioSesion):
 
     codigo = (datos.codigo or "").strip()
 
-    # Paso 1: el CAPTCHA se valida ANTES de mirar la contraseña
-    if not codigo:
-        verificar_captcha(datos.captcha)
-
     conexion = obtener_conexion()
 
     if conexion is None:
@@ -469,7 +458,7 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 detail="Tu cuenta esta desactivada. Habla con el administrador"
             )
 
-        # Paso 1 (sin codigo): CAPTCHA y clave correctos -> se pide el codigo TOTP
+        # Paso 1 (sin codigo): clave correcta -> se pide el codigo TOTP
         if not codigo:
             desafio = _crear_desafio(usuario[0])
             # Cuentas antiguas con el autenticador sin vincular: se entrega el QR.
@@ -488,11 +477,11 @@ def iniciar_sesion(datos: DatosInicioSesion):
                 "mensaje": "Escribe el codigo de Microsoft Authenticator"
             }
 
-        # Paso 2 (con codigo): debe traer el desafio del paso 1 (asi el CAPTCHA no se puede saltar)
+        # Paso 2 (con codigo): debe traer el desafio del paso 1
         if not _desafio_valido(datos.desafio, usuario[0]):
             raise HTTPException(
                 status_code=401,
-                detail="Tu verificacion vencio. Vuelve a iniciar sesion y resuelve el CAPTCHA"
+                detail="Tu verificacion vencio. Vuelve a iniciar sesion"
             )
 
         if not codigo.isdigit() or len(codigo) != 6:

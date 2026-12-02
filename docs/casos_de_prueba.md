@@ -9,7 +9,7 @@
 
 Steven **NO debe aprobar el Pull Request de `testing` $\rightarrow$ `main`** si falla cualquiera de estos 5 bloqueadores críticos:
 1. **Seguridad y Secretos:** Existe algún archivo `.env`, llave de Supabase, token de Mercado Pago o carpeta `venv/` / `__pycache__/` rastreada en el PR.
-2. **CAPTCHA, 2FA y RBAC:** El sistema permite registrarse o iniciar sesión sin resolver el **CAPTCHA**, deja entrar sin código TOTP de 6 dígitos o permite que un rol acceda a endpoints/vistas de otro rol.
+2. **2FA y RBAC:** El sistema deja entrar sin código TOTP de 6 dígitos o permite que un rol acceda a endpoints/vistas de otro rol.
 3. **Exactitud Tributaria (IVA 19%) y Cobros:** El sistema omite o calcula mal el **IVA (19%)**, permite confirmar reserva sin pago previo ($2.000 COP + IVA), permite placa duplicada en el mismo horario sin alertar, o liquida mal el tope (`min(minutos × tarifa_minuto, tarifa_plena) + IVA`).
 4. **Motor IA y Facturación PDF:** El endpoint de recomendación IA falla o devuelve error `500`, o la factura PDF no desglosa Subtotal/IVA/Total ni llega por correo al cliente y al dueño del parqueadero.
 5. **Caída en Producción:** Al desplegar en `testing`, algún endpoint devuelve error `500 Internal Server Error` o bloqueo `CORS` entre AWS Amplify y CloudFront.
@@ -18,12 +18,12 @@ Steven **NO debe aprobar el Pull Request de `testing` $\rightarrow$ `main`** si 
 
 ## 2. Matriz de Casos de Prueba por Caso de Uso (24 CU)
 
-### Módulo 1: Autenticación, Seguridad (CAPTCHA + 2FA) y Gobernanza
+### Módulo 1: Autenticación, Seguridad (2FA) y Gobernanza
 | ID Prueba | CU Asociado | Escenario a Probar | Criterio para Dejar Pasar (`PASS`) | Criterio de Rechazo (`FAIL`) | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **CP-01** | CU-01 | Registro público de cliente con **CAPTCHA** válido vs. inválido/vacío. | Bloquea envío si el CAPTCHA falla (`HTTP 400`); si es válido, crea usuario exclusivamente con rol `cliente` y clave encriptada. | Permite registrar cuentas sin validar CAPTCHA en backend o asigna otro rol. | **Implementado** |
+| **CP-01** | CU-01 | Registro público de cliente y creación exclusiva del rol `cliente`. | Verifica el correo y el código TOTP antes de crear usuario exclusivamente con rol `cliente` y clave encriptada. | Permite asignar otro rol o crear la cuenta sin validar el código TOTP. | **Implementado** |
 | **CP-02** | CU-02 | Vinculación y revinculación de QR en Microsoft Authenticator. | El QR escanea y genera TOTP cada 30 s; si se desvincula, permite restablecer 2FA de forma segura. | El QR no sincroniza o el usuario queda bloqueado de por vida sin opción de revincular. | **Implementado** |
-| **CP-03** | CU-03 | Login en 2 pasos con **CAPTCHA** + credenciales + token TOTP de 6 dígitos. | Valida CAPTCHA y clave (`requiere_codigo: true`); con código TOTP erróneo retorna `HTTP 401`; con válido entrega JWT. | Permite login sin CAPTCHA, entrega JWT sin validar 2FA o deja entrar con código expirado. | **Implementado** |
+| **CP-03** | CU-03 | Login en 2 pasos con credenciales + token TOTP de 6 dígitos. | Valida clave (`requiere_codigo: true`); con código TOTP erróneo retorna `HTTP 401`; con válido entrega JWT. | Entrega JWT sin validar 2FA o deja entrar con código expirado. | **Implementado** |
 | **CP-04** | CU-03 | Control RBAC en Backend y Frontend (`Cliente`, `Operador`, `Admin`, `Superadmin`). | Middleware valida rol real en JWT (`HTTP 403` si cruza permisos) y `App.jsx` enruta a los 4 paneles. | Endpoints solo validan `id_usuario` sin revisar rol, o `superadmin` no existe en `App.jsx`. | **Implementado** |
 | **CP-05** | CU-04 | Cierre de sesión seguro (`Logout`) e invalidación de token. | Elimina el JWT del almacenamiento local y redirige a `/login`; intentar volver atrás con el navegador bloquea el acceso a rutas privadas. | Permite volver a entrar a paneles privados tras cerrar sesión presionando "Atrás". | **Implementado** |
 | **CP-06** | CU-05 | Gestión de perfil, placas de vehículos y consulta de **puntos de fidelidad**. | Actualiza datos/placas del cliente y muestra su saldo real de puntos de fidelidad desde Supabase. | Permite placas inválidas o no actualiza puntos de fidelidad. | **Implementado** |

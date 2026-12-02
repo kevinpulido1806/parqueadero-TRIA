@@ -16,7 +16,7 @@
 - **Frontend:** React + Vite + Tailwind CSS + Leaflet / OpenStreetMap (Alojado en **AWS Amplify** con despliegue continuo desde GitHub y HTTPS automático).
 - **Backend:** Python con **FastAPI** (Alojado en una instancia **AWS EC2** ejecutando Uvicorn y distribuido mediante **AWS CloudFront** para habilitar conexión segura HTTPS y dominio CDN).
 - **Base de Datos Relacional:** PostgreSQL alojado en **Supabase** (Modelo E-R completo con gestión de usuarios, parqueaderos, reservas, suscripciones, puntos de fidelidad y transacciones).
-- **Seguridad, Anti-Bots y 2FA:** Validación **CAPTCHA** en formularios públicos (registro y login) + autenticación multifactor nativa en Python con `pyotp` y `qrcode` (Estándar TOTP RFC 6238, integrado con **Microsoft Authenticator**, con flujo de revinculación segura).
+- **Seguridad y 2FA:** Autenticación multifactor nativa en Python con `pyotp` y `qrcode` (Estándar TOTP RFC 6238, integrado con **Microsoft Authenticator**, con flujo de revinculación segura).
 - **Pasarela de Pagos e Impuestos:** Integración con **Mercado Pago (Checkout Pro)** en pestaña independiente (`_blank`) mediante generación de preferencias (`init_point`), liquidación tributaria con **IVA (19%)** y confirmación automática por Webhooks hacia CloudFront/EC2.
 - **Reportes y Facturación PDF:** Generación automatizada de comprobantes electrónicos con desglose de IVA y reportes ejecutivos con gráficos en PDF (`reportlab` / `matplotlib`) enviados por correo electrónico.
 - **Inteligencia Artificial (Diferenciador):** Motor de recomendación y predicción en Python basado en hábitos históricos (frecuencia, franjas horarias, zonas y tiempos de permanencia del conductor).
@@ -43,7 +43,6 @@ parqueadero-TRIA/
 │   │   │   ├── superadmin.py     <-- Usuarios, suscripciones y métricas globales
 │   │   │   └── usuarios.py      <-- Perfil, vehículos y puntos de fidelidad
 │   │   └── utils/            <-- Seguridad, cálculos, correo e informes
-│   │       ├── captcha.py        <-- Verificación de reCAPTCHA en servidor
 │   │       ├── config.py         <-- Configuración, IVA, estados y valores del sistema
 │   │       ├── correo.py         <-- Correos, facturas y recibos PDF
 │   │       ├── recomendador.py   <-- Puntuación de recomendaciones según hábitos
@@ -72,7 +71,6 @@ parqueadero-TRIA/
 │       │   │   ├── TabParqueaderos.jsx
 │       │   │   └── TabSuscripcion.jsx
 │       │   ├── Avisos.jsx
-│       │   ├── Captcha.jsx
 │       │   ├── DetalleParqueadero.jsx
 │       │   ├── ErrorBoundary.jsx
 │       │   ├── EsperaPago.jsx
@@ -126,7 +124,7 @@ parqueadero-TRIA/
 - **Estado del Arte (100%):** Diagnóstico frente a parqueaderos tradicionales y apps cerradas (Apparka/Parking), definiendo una plataforma web abierta y con recomendación inteligente basada en hábitos de usuario.
 - **Diseño (100%):** Arquitectura desacoplada SPA + API REST, modelo relacional en Supabase y topología productiva 24/7 en AWS (Amplify + CloudFront + EC2).
 - **Implementación (95%):**
-  - *Implementado en código (`dev` $\rightarrow$ `testing`):* Los 24 Casos de Uso operativos: registro y login con validación **CAPTCHA**, doble factor con **Microsoft Authenticator (2FA)** y revinculación segura, revocación real de sesión (`token_version`), control RBAC estricto de 4 roles, mapa interactivo **Leaflet/OpenStreetMap**, motor de recomendación **IA**, reservas con ventana protegida (`-15 min` a `+20 min`), cobro previo de **$2.000 COP + IVA (19%)**, liquidación automática por tope en salida con recibo PDF, paneles de *Operador*, *Administrador* y *Superadmin*, suscripciones mensuales SaaS y reportes PDF con gráficos.
+  - *Implementado en código (`dev` $\rightarrow$ `testing`):* Los 24 Casos de Uso operativos: registro y login con doble factor **Microsoft Authenticator (2FA)** y revinculación segura, revocación real de sesión (`token_version`), control RBAC estricto de 4 roles, mapa interactivo **Leaflet/OpenStreetMap**, motor de recomendación **IA**, reservas con ventana protegida (`-15 min` a `+20 min`), cobro previo de **$2.000 COP + IVA (19%)**, liquidación automática por tope en salida con recibo PDF, paneles de *Operador*, *Administrador* y *Superadmin*, suscripciones mensuales SaaS y reportes PDF con gráficos.
 - **Pruebas QA (85%):** Ejecución de la matriz de 23 Casos de Prueba (`CP-01` a `CP-23`) y colección Postman sobre rama `testing` previo a despliegue final en `main`.
 
 ---
@@ -153,10 +151,10 @@ parqueadero-TRIA/
 
 ## 6. Catálogo de Casos de Uso del Sistema (24 CU)
 
-### Módulo 1: Autenticación, Seguridad (CAPTCHA + 2FA) y Gobernanza de Usuarios
-- **CU-01:** Registrar cuenta pública de **Cliente** con validación **CAPTCHA** anti-bots *(Implementado)*.
+### Módulo 1: Autenticación, Seguridad (2FA) y Gobernanza de Usuarios
+- **CU-01:** Registrar cuenta pública de **Cliente** con verificación de correo y vinculación de 2FA *(Implementado)*.
 - **CU-02:** Vincular y revincular doble factor de autenticación (2FA) con código QR en **Microsoft Authenticator** sin bloqueo permanente *(Implementado)*.
-- **CU-03:** Iniciar sesión validando **CAPTCHA**, credenciales y token TOTP de 6 dígitos con enrutamiento estricto por rol (`Cliente`, `Operador`, `Admin`, `Superadmin`) *(Implementado)*.
+- **CU-03:** Iniciar sesión validando credenciales y token TOTP de 6 dígitos con enrutamiento estricto por rol (`Cliente`, `Operador`, `Admin`, `Superadmin`) *(Implementado)*.
 - **CU-04:** Cerrar sesión de forma segura invalidando el token JWT activo en servidor (`token_version`) y en el navegador *(Implementado)*.
 - **CU-05:** Gestionar perfil de usuario, vehículos asociados (placas) y consultar **puntos de fidelidad** *(Implementado)*.
 
@@ -190,7 +188,7 @@ parqueadero-TRIA/
 
 ## 7. Requerimientos Funcionales (RF)
 
-- **RF1.1 - Protección Anti-Bots (CAPTCHA) y Registro Jerárquico:** Validación obligatoria de **CAPTCHA** en registro y login público. El registro público crea rol `Cliente`; `Admin` crea cuentas de `Operador` para sus parqueaderos; `Superadmin` crea cuentas de `Admin` y dispone de eliminación definitiva en cascada de cualquier cuenta y sus registros asociados.
+- **RF1.1 - Registro Jerárquico:** El registro público crea rol `Cliente`; `Admin` crea cuentas de `Operador` para sus parqueaderos; `Superadmin` crea cuentas de `Admin` y dispone de eliminación definitiva en cascada de cualquier cuenta y sus registros asociados.
 - **RF1.2 - Autenticación 2FA y Revinculación Segura:** Validación TOTP (Microsoft Authenticator) en el inicio de sesión y mecanismo de recuperación/revinculación 2FA para evitar pérdida definitiva de acceso.
 - **RF1.3 - Control de Acceso Basado en Roles (RBAC):** Validación estricta de rol en middleware/dependencias de FastAPI y protección de rutas en React (`Cliente`, `Operador`, `Admin`, `Superadmin`).
 - **RF2.1 - Mapa Interactivo e Inventario de Cupos Protegidos:** Visualización geográfica en Leaflet/OpenStreetMap calculando disponibilidad real (`Total - Ocupados - Reservas_en_Ventana`), aplicando bloqueo preventivo 15 minutos antes de la hora de llegada y tolerancia de 20 minutos posteriores.
@@ -205,6 +203,6 @@ parqueadero-TRIA/
 ## 8. Requerimientos No Funcionales (RNF)
 
 - **RNF1 - Despliegue Continuo en Nube (AWS):** Aplicación ejecutándose 24/7 en **AWS Amplify** (Frontend), **AWS CloudFront + AWS EC2** (Backend FastAPI HTTPS) y **Supabase** (Base de datos).
-- **RNF2 - Seguridad de Comunicaciones, Anti-Bots y Credenciales:** Tráfico cifrado extremo a extremo mediante HTTPS, verificación de tokens **CAPTCHA** en servidor y gestión estricta de llaves privadas mediante variables de entorno (`.env`) excluidas de Git.
+- **RNF2 - Seguridad de Comunicaciones y Credenciales:** Tráfico cifrado extremo a extremo mediante HTTPS y gestión estricta de llaves privadas mediante variables de entorno (`.env`) excluidas de Git.
 - **RNF3 - Rendimiento y Capacidad:** Soporte estable de **15 a 40 TPS** en operaciones transaccionales y **80–100 req/s** en lectura geográfica, con tiempos de respuesta API inferiores a 300 ms.
 - **RNF4 - Mantenibilidad y Flujo Git:** Control de cambios estructurado mediante ramas (`dev` $\rightarrow$ `testing` $\rightarrow$ `main`) con revisión obligatoria por Pull Requests y criterios *Go/No-Go* de QA.

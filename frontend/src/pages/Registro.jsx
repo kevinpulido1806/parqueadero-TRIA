@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import TarjetaAuth from '../components/TarjetaAuth'
-import Captcha from '../components/Captcha'
 import { campo, boton } from '../components/estilos'
 import { registrar } from '../services/api'
 
@@ -9,10 +8,8 @@ import { registrar } from '../services/api'
 // Operadores y administradores los crea el equipo directamente.
 export default function Registro() {
   const [form, setForm] = useState({ nombre: '', correo: '', clave: '', confirmar: '' })
-  const [captcha, setCaptcha] = useState('')
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
-  const captchaRef = useRef(null)
   const navigate = useNavigate()
 
   const cambiar = (e) => setForm({ ...form, [e.target.name]: e.target.value })
@@ -22,16 +19,14 @@ export default function Registro() {
     setError('')
     if (form.clave.length < 8) return setError('La contraseña debe tener mínimo 8 caracteres')
     if (form.clave !== form.confirmar) return setError('Las contraseñas no coinciden')
-    if (!captcha) return setError('Marca la casilla "No soy un robot" para continuar')
 
     setCargando(true)
     try {
       const { nombre, correo, clave } = form
-      const r = await registrar({ nombre, correo, clave, captcha })
+      const r = await registrar({ nombre, correo, clave })
       navigate('/verificar-registro', { state: { correo, clave, qr: r.qr ?? null } })
     } catch (err) {
       setError(err.message)
-      captchaRef.current?.reiniciar()
     } finally {
       setCargando(false)
     }
@@ -44,9 +39,8 @@ export default function Registro() {
         <input className={campo} type="email" name="correo" placeholder="Correo electrónico" autoComplete="email" value={form.correo} onChange={cambiar} required />
         <input className={campo} type="password" name="clave" placeholder="Contraseña (mínimo 8 caracteres)" autoComplete="new-password" value={form.clave} onChange={cambiar} required />
         <input className={campo} type="password" name="confirmar" placeholder="Repite la contraseña" autoComplete="new-password" value={form.confirmar} onChange={cambiar} required />
-        <Captcha ref={captchaRef} onCambio={setCaptcha} />
         {error && <p className="text-red-600 text-sm">{error}</p>}
-        <button className={boton} disabled={cargando || !captcha}>
+        <button className={boton} disabled={cargando}>
           {cargando ? 'Creando cuenta...' : 'Registrarme'}
         </button>
       </form>

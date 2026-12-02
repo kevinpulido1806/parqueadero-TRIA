@@ -1,9 +1,10 @@
+#Correo.py: Enviar los correos automaticos
 import base64
 import os
-import smtplib
+import smtplib #SMTP esviar correos
 from datetime import datetime
-from email.message import EmailMessage
-from email.utils import formataddr, formatdate, make_msgid
+from email.message import EmailMessage #Mensajes correo electronico
+from email.utils import formataddr, formatdate, make_msgid #EmailMessage: contruir mensaje de correo electronico,formataddr:fecha envio
 from html import escape
 from string import Template
 
@@ -13,7 +14,7 @@ load_dotenv()
 
 NOMBRE_REMITENTE = "TRIA Parqueaderos"
 
-# Marco comun de los correos (encabezado azul y pie)
+# Marco comun de los correos
 MARCO = Template("""<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -32,7 +33,7 @@ Si no fuiste tu quien hizo esta solicitud, ignora este mensaje.<br>
 &copy; $anio TRIA &middot; Sistema de parqueaderos</td></tr>
 </table></td></tr></table></body></html>""")
 
-# Correo 1: codigo para verificar que el correo existe
+#Mandar codigo al correo electronico
 CONTENIDO_CODIGO = Template("""
 <h1 style="margin:0 0 12px 0;font-size:22px;color:#1e3a8a;">Hola, $nombre</h1>
 <p>Gracias por registrarte en <strong>TRIA</strong>. Para confirmar que este correo es tuyo,
@@ -45,7 +46,7 @@ font-size:36px;font-weight:bold;letter-spacing:10px;color:#1e3a8a;">$codigo</div
 <strong>Seguridad:</strong> no compartas este codigo con nadie. TRIA nunca te lo pedira por otro medio.</div>
 """)
 
-# Correo 2: QR para vincular Microsoft Authenticator (solo se usa al iniciar sesion)
+#QR para vincular Microsoft Authenticator (solo se usa al iniciar sesion)
 CONTENIDO_QR = Template("""
 <h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">Correo verificado, $nombre</h1>
 <p>Tu cuenta de <strong>TRIA</strong> ya esta creada. Para iniciar sesion usaras
@@ -60,7 +61,7 @@ CONTENIDO_QR = Template("""
 <strong>Importante:</strong> guarda este correo hasta vincular la app. Este QR es personal: no lo compartas ni lo reenvies.</div>
 """)
 
-# Correo 3: codigo para revincular el 2FA (el cliente perdio su Authenticator)
+#Codigo para revincular el 2FA (el cliente perdio su Authenticator)
 CONTENIDO_CODIGO_REVINCULAR = Template("""
 <h1 style="margin:0 0 12px 0;font-size:22px;color:#1e3a8a;">Hola, $nombre</h1>
 <p>Recibimos una solicitud para <strong>revincular el autenticador</strong> de tu cuenta de TRIA.
@@ -84,7 +85,7 @@ con una aplicacion nueva de autenticacion.</p>
 <strong>Si no fuiste tu</strong>, cambia tu contrasena de inmediato y escribe al administrador de TRIA.</div>
 """)
 
-# Correo 5: factura de la reserva pagada (va al cliente y al administrador del parqueadero)
+#Factura de la reserva pagada (va al cliente y al administrador del parqueadero)
 CONTENIDO_FACTURA = Template("""
 <h1 style="margin:0 0 12px 0;font-size:22px;color:#166534;">$titulo</h1>
 <p>Hola, $nombre. $intro</p>
@@ -100,34 +101,34 @@ CONTENIDO_FACTURA = Template("""
 <p>Adjuntamos la factura en PDF.</p>
 """)
 
-
+#Credenciales para enviar los correos
 def _config():
     remitente = os.getenv("CORREO_REMITENTE", "").strip()
     clave = os.getenv("CORREO_CLAVE_APP", "").replace(" ", "").strip()
     return remitente, clave
 
-
+#Construir el correo electronico
 def _armar(destino, asunto, texto, contenido, previa, **valores):
     remitente, _ = _config()
+    #Construir el html
     html = MARCO.substitute(
         previa=previa,
         anio=datetime.now().year,
         contenido=contenido.substitute(**valores),
     )
     msg = EmailMessage()
-    msg["Subject"] = asunto
-    msg["From"] = formataddr((NOMBRE_REMITENTE, remitente))  # misma cuenta que inicia sesion
-    msg["To"] = destino
-    msg["Reply-To"] = remitente
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=remitente.split("@")[-1])
+    msg["Subject"] = asunto #Asunto correo
+    msg["From"] = formataddr((NOMBRE_REMITENTE, remitente))  #Quien envia el correo
+    msg["To"] = destino #Quien recibe el correo
+    msg["Reply-To"] = remitente #Direccion de las respuestas
+    msg["Date"] = formatdate(localtime=True) #Fecha envio
+    msg["Message-ID"] = make_msgid(domain=remitente.split("@")[-1]) #Identificador del mensaje
     msg.set_content(texto)                     # version texto plano
     msg.add_alternative(html, subtype="html")  # version HTML
     return msg
 
-
+#Enviar el correo si no hay brevo hacerlo por gmail
 def _enviar(msg):
-    """Si hay BREVO_SMTP_LOGIN y BREVO_SMTP_CLAVE se envia por Brevo; si no, por Gmail."""
     remitente, clave = _config()
     brevo_login = os.getenv("BREVO_SMTP_LOGIN", "").strip()
     brevo_clave = os.getenv("BREVO_SMTP_CLAVE", "").strip()
@@ -138,6 +139,7 @@ def _enviar(msg):
                 servidor.login(brevo_login, brevo_clave)
                 servidor.send_message(msg)
             return True
+        #Enviar por gmail
         if not remitente or not clave:
             print("Correo no configurado: faltan CORREO_REMITENTE / CORREO_CLAVE_APP")
             return False
@@ -149,42 +151,41 @@ def _enviar(msg):
         print("Error al enviar correo:", error)
         return False
 
-
+#Enviar codigo a la hora de registrarse en TRIA
 def enviar_codigo_verificacion(destino, nombre, codigo):
-    """Correo con el codigo de 6 digitos. Devuelve True si salio bien."""
     texto = (
         f"Hola {nombre},\n\n"
         f"Tu codigo de verificacion de TRIA es: {codigo}\n"
         "Vence en 10 minutos. No lo compartas con nadie.\n\n"
         "Si no fuiste tu, ignora este mensaje.\n"
     )
+    #Se arma el correo
     msg = _armar(destino, f"{codigo} es tu codigo de verificacion de TRIA", texto,
     CONTENIDO_CODIGO, f"Tu codigo de verificacion es {codigo}",
     nombre=escape(nombre), codigo=codigo)
     return _enviar(msg)
 
-
+#Envia el correo con el QR de microsoft authenticator
 def enviar_qr_autenticador(destino, nombre, qr_base64):
-    """Correo con el QR de Microsoft Authenticator (ya no se usa en el flujo actual)."""
     texto = (
         f"Hola {nombre},\n\n"
         "Tu cuenta de TRIA ya esta creada. Para iniciar sesion usaras Microsoft Authenticator: "
         "abre la app, agrega una cuenta y escanea el QR adjunto.\n\n"
         "No compartas este QR con nadie.\n"
     )
+    #Construir el correo
     msg = _armar(destino, "Vincula Microsoft Authenticator a tu cuenta TRIA", texto,
     CONTENIDO_QR, "Escanea el QR para poder iniciar sesion.",
     nombre=escape(nombre))
-    # QR incrustado (cid): Gmail bloquea imagenes base64 dentro del HTML
+    #Adjuntar el QR 
     msg.get_payload()[1].add_related(
         base64.b64decode(qr_base64),
         maintype="image", subtype="png", cid="<qr_tria>", filename="qr_tria.png",
     )
     return _enviar(msg)
 
-
+#Reevincular 2FA
 def enviar_codigo_revinculacion(destino, nombre, codigo):
-    """Correo con el codigo de 6 digitos para revincular el 2FA. Devuelve True si salio bien."""
     texto = (
         f"Hola {nombre},\n\n"
         f"Tu codigo para revincular el autenticador de TRIA es: {codigo}\n"
@@ -196,9 +197,8 @@ def enviar_codigo_revinculacion(destino, nombre, codigo):
     nombre=escape(nombre), codigo=codigo)
     return _enviar(msg)
 
-
+#Aviso se reevinculo la cuenta bien
 def enviar_aviso_revinculacion(destino, nombre):
-    """Aviso de seguridad: el 2FA de la cuenta se revinculo."""
     texto = (
         f"Hola {nombre},\n\n"
         "Se revinculo el 2FA de tu cuenta de TRIA con una aplicacion nueva.\n"
@@ -209,42 +209,47 @@ def enviar_aviso_revinculacion(destino, nombre):
     nombre=escape(nombre))
     return _enviar(msg)
 
-
+#Devuelve en COP
 def _cop(valor):
     return "$" + f"{int(valor):,}".replace(",", ".") + " COP"
 
-
+#Enviar facturas pdf
 def enviar_factura_pdf(destino, nombre, numero, parqueadero, placa, titular,
-                       subtotal, iva, total, pdf_bytes, iva_pct=19, para_admin=False):
-    """Envia la factura en PDF con Subtotal, IVA y Total. Devuelve True si salio bien.
-    Se usa dos veces por pago: al cliente (para_admin=False) y al admin del parqueadero (True)."""
+                    subtotal, iva, total, pdf_bytes, iva_pct=19, para_admin=False):
+    #Correo para el admin
     if para_admin:
         titulo = "Nueva reserva pagada en tu parqueadero"
         intro = (f"El cliente {titular} pago su reserva en {parqueadero} (placa {placa}). "
-                 "Aqui tienes la factura.")
+                "Aqui tienes la factura.")
         asunto = f"Reserva pagada {numero} - {parqueadero}"
+    #Correo cliente
     else:
         titulo = "Pago recibido"
         intro = f"Recibimos tu pago. Tu reserva en {parqueadero} quedo confirmada."
         asunto = f"Tu factura TRIA {numero}"
+    #Texto plano
     texto = (
         f"Hola {nombre},\n\n{intro}\n\n"
         f"Factura: {numero}\nParqueadero: {parqueadero}\nPlaca: {placa}\nTitular: {titular}\n"
         f"Subtotal: {_cop(subtotal)}\nIVA ({iva_pct}%): {_cop(iva)}\nTotal pagado: {_cop(total)}\n\n"
         "La factura va adjunta en PDF.\n"
     )
+    #Construir correo HTML
     msg = _armar(destino, asunto, texto, CONTENIDO_FACTURA, f"Factura {numero} por {_cop(total)}",
-                 titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
-                 numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
-                 titular=escape(titular), subtotal=_cop(subtotal), iva=_cop(iva),
-                 total=_cop(total), iva_pct=iva_pct)
+                titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
+                numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
+                titular=escape(titular), subtotal=_cop(subtotal), iva=_cop(iva),
+                total=_cop(total), iva_pct=iva_pct)
+    
+    #Adjuntar PDF al correo
     msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"factura-{numero}.pdf")
     return _enviar(msg)
 
+#Cundo un vehiculo sale del parqueadero, tiempo estacionado y valor a pagar
 def enviar_recibo_salida(destino, nombre, numero, parqueadero, placa, minutos,
-                         subtotal, iva, total, pdf_bytes, iva_pct=19):
-    """Recibo de salida (CU-16) al cliente registrado: minutos, Subtotal, IVA y Total. True si salio bien."""
+                        subtotal, iva, total, pdf_bytes, iva_pct=19):
     titulo = "Gracias por usar TRIA"
+    #Mensaje personalizado
     intro = f"Tu vehiculo {placa} salio de {parqueadero} despues de {minutos} min. Aqui tienes tu recibo."
     asunto = f"Recibo de salida {numero} - {parqueadero}"
     texto = (
@@ -253,10 +258,11 @@ def enviar_recibo_salida(destino, nombre, numero, parqueadero, placa, minutos,
         f"Subtotal: {_cop(subtotal)}\nIVA ({iva_pct}%): {_cop(iva)}\nTotal: {_cop(total)}\n\n"
         "El recibo va adjunto en PDF.\n"
     )
+    #Construir el HTML
     msg = _armar(destino, asunto, texto, CONTENIDO_FACTURA, f"Recibo {numero} por {_cop(total)}",
-                 titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
-                 numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
-                 titular=escape(nombre), subtotal=_cop(subtotal), iva=_cop(iva),
-                 total=_cop(total), iva_pct=iva_pct)
+                titulo=escape(titulo), nombre=escape(nombre), intro=escape(intro),
+                numero=escape(numero), parqueadero=escape(parqueadero), placa=escape(placa),
+                titular=escape(nombre), subtotal=_cop(subtotal), iva=_cop(iva),
+                total=_cop(total), iva_pct=iva_pct)
     msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"recibo-{numero}.pdf")
     return _enviar(msg)

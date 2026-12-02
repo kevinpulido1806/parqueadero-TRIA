@@ -1,33 +1,28 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import TarjetaAuth from '../components/TarjetaAuth'
-import Captcha from '../components/Captcha'
 import { campo, boton } from '../components/estilos'
 import { pedirAcceso } from '../services/api'
 
-// Paso 1 del login: CAPTCHA + correo + contraseña. El código de Authenticator se pide en /verificar.
-// El backend devuelve un `desafio` que el paso 2 debe presentar (el CAPTCHA no se puede saltar).
+// Paso 1 del login: correo + contraseña. El código de Authenticator se pide en /verificar.
+// El backend devuelve un desafío temporal que el paso 2 debe presentar.
 export default function Login() {
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
-  const [captcha, setCaptcha] = useState('')
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
-  const captchaRef = useRef(null)
   const navigate = useNavigate()
   const { state } = useLocation()
 
   const enviar = async (e) => {
     e.preventDefault()
     setError('')
-    if (!captcha) return setError('Marca la casilla "No soy un robot" para continuar')
     setCargando(true)
     try {
-      const r = await pedirAcceso({ correo, clave, captcha })
+      const r = await pedirAcceso({ correo, clave })
       navigate('/verificar', { state: { correo, clave, qr: r.qr ?? null, desafio: r.desafio } })
     } catch (err) {
       setError(err.message)
-      captchaRef.current?.reiniciar() // el token del CAPTCHA sirve una sola vez
     } finally {
       setCargando(false)
     }
@@ -46,9 +41,8 @@ export default function Login() {
           value={correo} onChange={(e) => setCorreo(e.target.value)} required />
         <input className={campo} type="password" placeholder="Contraseña" autoComplete="current-password"
           value={clave} onChange={(e) => setClave(e.target.value)} required />
-        <Captcha ref={captchaRef} onCambio={setCaptcha} />
         {error && <p className="text-red-600 text-sm">{error}</p>}
-        <button className={boton} disabled={cargando || !captcha}>
+        <button className={boton} disabled={cargando}>
           {cargando ? 'Verificando...' : 'Continuar'}
         </button>
       </form>

@@ -1,4 +1,4 @@
-#usuarios.py: Perfil del usuario, vehiculos (placas) y puntos de fidelidad (CU-05)
+#usuarios.py: Perfil del usuario, vehiculos (placas) y puntos de fidelidad
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,14 +20,14 @@ class DatosVehiculo(BaseModel):
     placa: str
     tipo_vehiculo: Literal["carro", "moto"]
 
-
+#Formato en mayusculas de las placas
 def _placa_valida(placa, tipo):
     placa = (placa or "").strip().upper().replace(" ", "").replace("-", "")
     if not PLACAS[tipo].match(placa):
         raise HTTPException(status_code=400, detail=AYUDA_PLACA[tipo])
     return placa
 
-
+#Consultar vehiculo y cantidad de reservas
 def _vehiculos(cursor, id_usuario):
     cursor.execute(
         """
@@ -59,6 +59,8 @@ def mi_perfil(usuario=Depends(usuario_actual)):
             """,
             (id_usuario,),
         )
+
+        #Verificar si la cuenta esta desactivada
         fila = cursor.fetchone()
         if not fila:
             raise HTTPException(status_code=401, detail="Tu cuenta esta desactivada. Habla con el administrador")
@@ -109,6 +111,7 @@ def actualizar_perfil(cambios: CambiosPerfil, usuario=Depends(usuario_actual)):
     conexion = _conectar()
     cursor = conexion.cursor()
     try:
+        #Consultar datos usuarios
         cursor.execute(
             "UPDATE public.usuarios SET nombre = %s WHERE id_usuario = %s AND COALESCE(activo, TRUE) = TRUE",
             (cambios.nombre.strip(), id_usuario),
@@ -204,7 +207,7 @@ def eliminar_vehiculo(placa: str, usuario=Depends(solo_cliente)):
         cursor.execute("SAVEPOINT borrar_vehiculo")
         try:
             cursor.execute("DELETE FROM public.vehiculos WHERE placa = %s AND id_usuario = %s",
-                           (placa, usuario["id_usuario"]))
+                        (placa, usuario["id_usuario"]))
         except pg_errors.ForeignKeyViolation:
             cursor.execute("ROLLBACK TO SAVEPOINT borrar_vehiculo")
             raise HTTPException(

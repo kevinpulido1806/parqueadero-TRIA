@@ -31,23 +31,24 @@ def aplicar_mora(cursor):
         )
     return ids
 
-
+#Consultar el pago mensual actual
 def valor_mensual(cursor, id_usuario, defecto):
     cursor.execute("SELECT valor_mensual FROM public.suscripciones WHERE id_usuario = %s", (id_usuario,))
     fila = cursor.fetchone()
     return int(fila[0]) if fila and fila[0] is not None else int(defecto)
 
-
+#Comprobar si admin pago la suscripcion
 def ya_registrado(cursor, id_mp):
     if not id_mp:
         return False
     cursor.execute("SELECT 1 FROM public.pagos_suscripcion WHERE id_mp = %s", (str(id_mp),))
     return cursor.fetchone() is not None
 
-#Registrar el pago (base + IVA), correr el vencimiento y reactivar el administrador si estaba en mora
+#Registrar el pago (base + IVA), actualizar el vencimiento y reactivar el administrador si estaba en mora
 def registrar_pago_suscripcion(cursor, id_usuario, subtotal, metodo="manual", id_mp=None):
     base, iva, total = desglose_iva(subtotal)
     ahora = ahora_utc()
+    #Registrar pago en la tabla
     cursor.execute(
         """
         INSERT INTO public.pagos_suscripcion

@@ -8,7 +8,7 @@ import { confirmar2fa, confirmarAutenticador, iniciarSesion, guardarSesion, ruta
 // modo="registro":
 //   fase 1 -> código que llegó al correo (el backend responde con el QR)
 //   fase 2 -> código de Microsoft Authenticator (aquí recién se crea el usuario)
-// modo="login": código de Microsoft Authenticator + `desafio` que entregó el paso 1 (CAPTCHA + clave).
+// modo="login": código de Microsoft Authenticator + `desafio` que entregó el paso 1.
 //              Si es una cuenta antigua sin vincular muestra el QR.
 export default function Verificar2FA({ modo }) {
   const { state } = useLocation()
@@ -22,7 +22,7 @@ export default function Verificar2FA({ modo }) {
   const esRegistro = modo === 'registro'
   const faseAutenticador = esRegistro && !!qrRegistro
 
-  // Si recargan la página se pierden los datos (y el desafío del CAPTCHA): volvemos al paso anterior
+  // Si recargan la página se pierden los datos y el desafío temporal: volvemos al paso anterior
   if (!state?.correo || !state?.clave || (!esRegistro && !state?.desafio)) {
     return <Navigate to={esRegistro ? '/registro' : '/login'} replace />
   }
@@ -53,7 +53,7 @@ export default function Verificar2FA({ modo }) {
         navigate(rutaPorRol(sesion.usuario.rol), { replace: true })
       }
     } catch (err) {
-      // El desafío vence a los 5 minutos: hay que volver a resolver el CAPTCHA
+      // El desafío vence a los 5 minutos: hay que volver a iniciar sesión
       if (!esRegistro && /verificacion vencio/i.test(err.message)) {
         navigate('/login', { replace: true, state: { mensaje: 'Tu verificación venció. Vuelve a iniciar sesión.' } })
         return
