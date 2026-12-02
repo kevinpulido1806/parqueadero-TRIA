@@ -27,13 +27,13 @@ async function post(ruta, datos, mensajeError) {
   return cuerpo
 }
 
-// Paso 1 del registro. `captcha` es el token de Google reCAPTCHA: el backend lo valida.
-export async function registrar({ nombre, correo, clave, captcha }) {
+// Paso 1 del registro.
+export async function registrar({ nombre, correo, clave }) {
   if (USAR_MOCK) {
     await pausa(500)
     return { mensaje: 'Usuario creado', qr: null }
   }
-  return post('/auth/registrar', { nombre, correo, clave, captcha }, 'No se pudo registrar')
+  return post('/auth/registrar', { nombre, correo, clave }, 'No se pudo registrar')
 }
 
 // Paso 2 del registro: verifica el código del correo. El backend devuelve { qr }
@@ -60,14 +60,14 @@ export async function confirmarAutenticador({ correo, clave, codigo }) {
   return post('/auth/confirmar-autenticador', { correo, clave, codigo }, 'No se pudo confirmar el código')
 }
 
-// Paso 1 del login: CAPTCHA + correo + clave. Devuelve { requiere_codigo, desafio, qr? }.
-// El `desafio` es obligatorio en el paso 2 (así nadie se salta el CAPTCHA).
-export async function pedirAcceso({ correo, clave, captcha }) {
+// Paso 1 del login: correo + clave. Devuelve { requiere_codigo, desafio, qr? }.
+// El `desafio` de un solo uso es obligatorio en el paso 2.
+export async function pedirAcceso({ correo, clave }) {
   if (USAR_MOCK) {
     await pausa(300)
     return { requiere_codigo: true, desafio: 'demo', qr: null }
   }
-  return post('/auth/login', { correo, clave, captcha }, 'Correo o contraseña incorrectos')
+  return post('/auth/login', { correo, clave }, 'Correo o contraseña incorrectos')
 }
 
 // Paso 2 del login: código TOTP de 6 dígitos + desafío del paso 1. Devuelve { token, usuario }
